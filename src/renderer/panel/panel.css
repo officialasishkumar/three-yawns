@@ -1,1 +1,581 @@
-.panel{height:100%;background:var(--night-0)}
+.panel {
+  position: relative;
+  height: 100%;
+  overflow: hidden;
+  background: linear-gradient(to bottom, #0b0f20 0, var(--night-0) 30%, #1a2140 78%, #2a2f55 100%);
+}
+.titlebar {
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 44px;
+  -webkit-app-region: drag;
+  z-index: 5;
+}
+.panel .hills {
+  height: 31%;
+}
+.panel main {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+}
+.screen {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  animation: arrive 500ms var(--ease-out) both;
+}
+@keyframes arrive {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+.screen .top {
+  position: relative;
+  display: flex;
+  justify-content: center;
+  width: 100%;
+  flex: none;
+}
+.screen h1 {
+  margin: 26px 0 0;
+  font-size: 44px;
+  line-height: 1.15;
+  color: var(--moon);
+  text-align: center;
+  max-width: 760px;
+  text-wrap: balance;
+}
+.screen .note {
+  margin: 10px 0 0;
+  font-size: 22px;
+  line-height: 1.3;
+  color: rgba(243, 227, 184, 0.74);
+  text-align: center;
+  max-width: 560px;
+  min-height: 26px;
+  text-wrap: balance;
+}
+.screen .press {
+  margin-top: 24px;
+}
+.screen .quiet {
+  margin-top: 16px;
+}
+
+.hole {
+  position: absolute;
+  top: 7px;
+  left: 50%;
+  width: 8px;
+  height: 8px;
+  margin-left: -4px;
+  border-radius: 50%;
+  background: #141a33;
+  box-shadow: inset 0 1px 1px rgba(0, 0, 0, 0.5);
+}
+
+/* ---- the three tags that say where you are ---------------------------------------------- */
+.nav {
+  position: absolute;
+  top: 0;
+  left: 96px;
+  z-index: 6;
+  display: flex;
+  gap: 16px;
+  align-items: flex-start;
+}
+.platform-win32 .nav,
+.platform-linux .nav {
+  left: 28px;
+}
+.nav-tag {
+  margin-top: -3px;
+  padding: 19px 14px 5px;
+  font-size: 18px;
+  line-height: 1.1;
+  transition:
+    background 200ms,
+    transform 200ms var(--ease-swing);
+}
+.nav .hanging:nth-child(odd) .nav-tag {
+  transform: rotate(-2.5deg);
+}
+.nav .hanging:nth-child(even) .nav-tag {
+  transform: rotate(2deg);
+}
+.nav-tag:hover {
+  transform: rotate(0deg) translateY(2px) !important;
+}
+.nav-tag.is-here {
+  background: var(--amber);
+}
+
+/* ---- tonight ----------------------------------------------------------------------------- */
+.my-list {
+  position: absolute;
+  top: 0;
+  left: calc(50% + 190px);
+}
+.tag-list {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+  margin-top: -3px;
+  padding: 22px 18px 10px 16px;
+  font-size: 19px;
+  line-height: 1.25;
+  text-align: left;
+  transform: rotate(2.5deg);
+  max-width: 190px;
+  transition: transform 220ms var(--ease-swing);
+}
+.tag-list:hover {
+  transform: rotate(0.5deg) translateY(2px);
+}
+.tag-list span.hand {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 156px;
+}
+
+/* ---- the list on its tag ----------------------------------------------------------------- */
+.list-editor {
+  width: 380px;
+  margin-top: 22px;
+  padding: 30px 30px 20px 26px;
+  transform: rotate(-0.8deg);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.list-editor .row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  border-bottom: 1.5px dashed rgba(42, 34, 51, 0.22);
+}
+.list-editor .bullet {
+  flex: none;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  border: 1.6px solid var(--ink-soft);
+}
+.list-editor input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  background: none;
+  color: var(--ink);
+  font-size: 25px;
+  line-height: 1.5;
+  padding: 6px 0 0;
+  user-select: text;
+  cursor: text;
+}
+.list-editor .row:focus-within {
+  border-bottom-color: var(--amber-deep);
+}
+.list-editor .row:focus-within .bullet {
+  border-color: var(--amber-deep);
+  background: var(--amber);
+}
+
+/* ---- the evening arc --------------------------------------------------------------------- */
+.arc {
+  margin-top: 10px;
+  touch-action: none;
+}
+.arc-night {
+  fill: none;
+  stroke: rgba(243, 227, 184, 0.22);
+  stroke-width: 2.5;
+  stroke-dasharray: 2 9;
+  stroke-linecap: round;
+}
+.arc-watch {
+  fill: none;
+  stroke: var(--amber);
+  stroke-width: 5;
+  stroke-linecap: round;
+  filter: drop-shadow(0 0 7px rgba(242, 185, 92, 0.6));
+}
+.arc-handle {
+  cursor: grab;
+  outline: none;
+}
+.arc-handle:active {
+  cursor: grabbing;
+}
+.arc-handle path {
+  transition: transform 160ms var(--ease-swing);
+  filter: drop-shadow(0 3px 4px rgba(6, 8, 22, 0.6));
+}
+.arc-handle:hover path,
+.arc-handle:focus-visible path {
+  transform: scale(1.25) rotate(12deg);
+}
+.arc-handle text {
+  fill: var(--moon);
+  font-size: 19px;
+  pointer-events: none;
+}
+
+/* ---- slips: the key, the line to read aloud ---------------------------------------------- */
+.key-slip {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  margin-top: 20px;
+}
+.slip {
+  padding: 9px 20px 6px;
+  transform: rotate(-0.7deg);
+}
+.slip input {
+  width: 340px;
+  border: 0;
+  outline: 0;
+  background: none;
+  color: var(--ink);
+  font-size: 22px;
+  text-align: center;
+  user-select: text;
+  cursor: text;
+}
+.slip input::placeholder {
+  color: rgba(42, 34, 51, 0.38);
+}
+.slip.read {
+  position: relative;
+  max-width: 560px;
+  margin-top: 22px;
+  padding: 18px 28px 20px;
+  font-size: 25px;
+  line-height: 1.35;
+  text-align: center;
+  overflow: hidden;
+}
+.slip.read .drain {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 5px;
+  background: var(--amber);
+  transform-origin: 0 50%;
+  transition: transform 250ms linear;
+}
+
+/* ---- the round mirror -------------------------------------------------------------------- */
+.mirror-drop {
+  position: absolute;
+  top: 0;
+  left: calc(50% + 170px);
+}
+.mirror {
+  margin-top: -3px;
+  border-radius: 50%;
+  border: 6px solid var(--paper);
+  background: var(--night-1);
+  overflow: hidden;
+  box-shadow: 4px 10px 20px -4px var(--shadow);
+}
+.mirror canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+  opacity: 0;
+  transition: opacity 600ms ease;
+}
+.mirror.is-live canvas {
+  opacity: 1;
+}
+
+.progress {
+  position: absolute;
+  bottom: 20px;
+  display: flex;
+  gap: 12px;
+  z-index: 3;
+}
+
+/* ---- mornings ---------------------------------------------------------------------------- */
+.mornings .line {
+  position: absolute;
+  top: 132px;
+  left: 5%;
+  right: 5%;
+  height: 1.5px;
+  background: var(--thread);
+  transform: rotate(-0.5deg);
+}
+.mornings .nights {
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  gap: 14px;
+  margin-top: 132px;
+  min-height: 170px;
+}
+.night {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  width: 50px;
+  color: rgba(243, 227, 184, 0.55);
+  transition: color 200ms;
+}
+.night .moon {
+  transition: transform 220ms var(--ease-swing);
+}
+.night.is-picked {
+  color: var(--moon);
+}
+.night.is-picked .moon {
+  transform: scale(1.2);
+}
+.night .day {
+  font-size: 17px;
+  margin-top: 6px;
+}
+.night .no-star {
+  height: 13px;
+}
+.mornings h1 {
+  margin-top: 26px;
+}
+.check {
+  position: absolute;
+  bottom: 24px;
+  display: flex;
+  align-items: baseline;
+  gap: 18px;
+  font-size: 17px;
+  color: rgba(243, 227, 184, 0.66);
+  z-index: 3;
+}
+.check .quiet {
+  margin: 0;
+  font-size: 17px;
+}
+
+/* ---- settings ---------------------------------------------------------------------------- */
+.settings .cols {
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 44px;
+  margin-top: 118px;
+}
+.settings .col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+.settings h2 {
+  margin: 0;
+  font-size: 27px;
+  font-weight: 400;
+  color: var(--moon);
+}
+.settings .arc {
+  width: 440px;
+  height: auto;
+}
+.settings .col .note {
+  font-size: 17px;
+  margin-top: 0;
+}
+.settings .list-editor {
+  width: 340px;
+  margin-top: 0;
+  transform: rotate(1deg);
+}
+.settings .list-editor input {
+  font-size: 22px;
+}
+.switches {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 12px 32px;
+  margin-top: 14px;
+}
+.switch {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 19px;
+  color: rgba(243, 227, 184, 0.82);
+}
+.switch-track {
+  position: relative;
+  width: 44px;
+  height: 24px;
+  border: 2px solid rgba(243, 227, 184, 0.7);
+  border-radius: 13px 11px 14px 12px / 12px 14px 11px 13px;
+  transition:
+    background 200ms,
+    border-color 200ms;
+}
+.switch-knob {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--moon);
+  transition: transform 260ms var(--ease-swing);
+}
+.switch.is-on .switch-track {
+  background: var(--amber);
+  border-color: var(--amber);
+}
+.switch.is-on .switch-knob {
+  transform: translateX(20px);
+  background: var(--ink);
+}
+.settings .foot {
+  display: flex;
+  align-items: center;
+  gap: 30px;
+  margin-top: 18px;
+  z-index: 3;
+}
+.settings .foot .quiet {
+  margin: 0;
+}
+.settings .foot .key-slip {
+  margin: 0;
+  flex-direction: row;
+  gap: 18px;
+}
+.settings .foot .key-slip .press,
+.settings .foot .key-slip .quiet {
+  margin: 0;
+}
+.forget {
+  position: relative;
+  padding: 7px 16px 4px;
+  font-size: 18px;
+  color: var(--rose);
+  border: 1.5px dashed var(--rose);
+  border-radius: 9px 12px 8px 11px;
+  overflow: hidden;
+}
+.forget .hatch {
+  position: absolute;
+  inset: 0;
+  background: repeating-linear-gradient(135deg, rgba(199, 119, 95, 0.75) 0 2px, transparent 2px 7px);
+  clip-path: inset(0 100% 0 0);
+  transition: clip-path 200ms ease-out;
+}
+.forget.is-held .hatch {
+  clip-path: inset(0 0 0 0);
+  transition: clip-path 1600ms linear;
+}
+.forget .hand {
+  position: relative;
+}
+.kept {
+  position: absolute;
+  bottom: 14px;
+  margin: 0;
+  font-size: 16px;
+  color: rgba(243, 227, 184, 0.6);
+  z-index: 3;
+}
+
+/* ---- the morning card: daylight, for the only time ---------------------------------------- */
+.panel.is-day {
+  background: linear-gradient(to bottom, var(--morning) 0, #dfe3d2 60%, #efe6d2 100%);
+  color-scheme: light;
+}
+.day-moon {
+  position: absolute;
+  right: 90px;
+  top: 70px;
+  width: 78px;
+  height: 78px;
+  border-radius: 50%;
+  background: rgba(247, 239, 221, 0.75);
+  box-shadow: 0 0 40px rgba(247, 239, 221, 0.7);
+}
+.morning .card {
+  position: relative;
+  width: 560px;
+  margin-top: 104px;
+  padding: 26px 44px 34px;
+  transform: rotate(-1deg);
+  box-shadow:
+    0 1px 0 var(--paper-edge),
+    6px 16px 30px -8px rgba(70, 80, 90, 0.45);
+}
+.card-moons {
+  display: flex;
+  gap: 16px;
+  margin-top: -27px;
+  min-height: 84px;
+}
+.card-moons .thread {
+  background: rgba(42, 34, 51, 0.4);
+}
+.morning h1 {
+  margin: 16px 0 0;
+  font-size: 40px;
+  color: var(--ink);
+  text-align: left;
+}
+.morning .big {
+  max-width: 370px;
+  margin: 8px 0 0;
+  font-size: 25px;
+  line-height: 1.25;
+  color: var(--ink);
+}
+.morning .small {
+  margin: 14px 0 0;
+  font-size: 17px;
+  line-height: 1.3;
+  color: var(--ink-soft);
+  max-width: 360px;
+  min-height: 22px;
+}
+.postmark {
+  position: absolute;
+  right: 28px;
+  bottom: 24px;
+  width: 92px;
+  height: 92px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  border: 2px solid var(--rose);
+  border-radius: 50%;
+  outline: 1px solid var(--rose);
+  outline-offset: -7px;
+  color: var(--rose);
+  font-family: var(--small);
+  font-weight: 800;
+  font-size: 15px;
+  line-height: 1.2;
+  transform: rotate(13deg);
+  opacity: 0.85;
+}
+.postmark span:last-child {
+  font-size: 11px;
+  font-weight: 600;
+}
+.morning .press {
+  margin-top: 34px;
+}

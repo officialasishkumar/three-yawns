@@ -116,6 +116,11 @@ const STAGES: Record<string, (s: AppState) => AppState> = {
     lastCheck: null,
     tonight: { ...s.tonight, span: null },
   }),
+  'setup-filled': (s) => ({
+    ...STAGES.setup!(s),
+    hasKey: true,
+    settings: { ...DEFAULT_SETTINGS, list: ['moisturiser', 'magnesium', 'glass of water'] },
+  }),
   'test-talk': (s) => ({
     ...STAGES.setup!(s),
     hasKey: true,

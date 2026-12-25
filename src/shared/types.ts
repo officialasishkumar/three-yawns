@@ -24,7 +24,7 @@ export interface Settings {
 export const DEFAULT_SETTINGS: Settings = {
   ready: false,
   list: [],
-  window: { start: '23:00', end: '00:15' },
+  window: { start: '23:00', end: '00:00' },
   warm: true,
   sound: true,
   fit: {},
