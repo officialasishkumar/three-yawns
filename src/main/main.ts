@@ -654,7 +654,36 @@ class Controller {
 
 // ----- start-up ------------------------------------------------------------------------------
 
-if (!app.requestSingleInstanceLock()) {
+/**
+ * `--self-check=<file>` writes a small report (app version, SDK version, cameras found) to
+ * the file and exits without opening anything. It proves that an installed copy can load the
+ * SDK's native library, which is how the installers for each system are tested.
+ */
+function selfCheck(file: string): void {
+  let cameras: number | string = 'unknown';
+  let sdk = 'missing';
+  try {
+    // Requiring the SDK loads its native library: this is the part that packaging can break.
+    const mod = require('@smartspectra/node-sdk');
+    sdk = String(mod.SmartSpectraSDK.version);
+    try {
+      cameras = mod.SmartSpectraSDK.availableCameras().length;
+    } catch (e) {
+      cameras = `could not list: ${(e as Error).message}`;
+    }
+  } catch (e) {
+    sdk = `missing: ${(e as Error).message}`;
+  }
+  const report = { app: app.getVersion(), packaged: app.isPackaged, platform: process.platform, arch: process.arch, sdk, cameras };
+  require('node:fs').writeFileSync(file, JSON.stringify(report, null, 2));
+  app.exit(sdk.startsWith('missing') ? 1 : 0);
+}
+
+const checkArg = process.argv.find((a) => a.startsWith('--self-check='));
+
+if (checkArg) {
+  void app.whenReady().then(() => selfCheck(checkArg.slice('--self-check='.length)));
+} else if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
   let controller: Controller | null = null;

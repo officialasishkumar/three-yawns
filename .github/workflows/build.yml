@@ -1,0 +1,94 @@
+name: build
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  test:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+
+  installers:
+    needs: test
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-14
+            script: dist:mac
+            app: 'release/mac-arm64/Three Yawns.app/Contents/MacOS/Three Yawns'
+          - os: windows-latest
+            script: dist:win
+            app: 'release/win-unpacked/Three Yawns.exe'
+          - os: ubuntu-22.04
+            script: dist:linux
+            app: 'release/linux-unpacked/three-yawns'
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run ${{ matrix.script }}
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+
+      # The built app is started once with --self-check, which loads the SmartSpectra SDK's
+      # native library from inside the package and writes what it found.
+      - name: Self-check (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          "${{ matrix.app }}" --self-check="$PWD/self-check.json"
+          cat self-check.json
+      - name: Self-check (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          xvfb-run -a "${{ matrix.app }}" --no-sandbox --self-check="$PWD/self-check.json"
+          cat self-check.json
+      - name: Self-check (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath "${{ matrix.app }}" -ArgumentList "--self-check=$PWD\self-check.json" -Wait -PassThru
+          Get-Content self-check.json
+          if ($p.ExitCode -ne 0) { exit $p.ExitCode }
+      - name: The SDK must have loaded
+        shell: bash
+        run: grep -q '"sdk": "3\.' self-check.json
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: three-yawns-${{ runner.os }}
+          path: |
+            release/*.dmg
+            release/*.zip
+            release/*.exe
+            release/*.AppImage
+            self-check.json
+          if-no-files-found: error
+
+      - name: Attach to the release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            release/*.dmg
+            release/*.exe
+            release/*.AppImage

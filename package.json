@@ -8,14 +8,17 @@
   "main": "dist/main/main.js",
   "scripts": {
     "build": "node scripts/build.mjs",
+    "build:production": "node scripts/build.mjs --production",
     "start": "npm run build && electron .",
-    "dev": "node scripts/build.mjs --watch",
     "test": "vitest run",
-    "typecheck": "tsc --noEmit -p tsconfig.json"
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "icons": "python3 tools/make-icons.py",
+    "dist:mac": "npm run build:production && electron-builder --mac --arm64 --publish never",
+    "dist:win": "npm run build:production && electron-builder --win --x64 --publish never",
+    "dist:linux": "npm run build:production && electron-builder --linux --x64 --publish never"
   },
   "dependencies": {
-    "@smartspectra/node-sdk": "^3.5.0",
-    "preact": "^10.29.8"
+    "@smartspectra/node-sdk": "^3.5.0"
   },
   "devDependencies": {
     "@fontsource/kalam": "^6.0.0",
@@ -26,7 +29,110 @@
     "electron-builder": "^26.18.0",
     "esbuild": "^0.25.12",
     "playwright-core": "^1.66.1",
+    "preact": "^10.29.8",
     "typescript": "^5.9.3",
     "vitest": "^3.2.7"
+  },
+  "productName": "Three Yawns",
+  "homepage": "https://github.com/officialasishkumar/three-yawns",
+  "build": {
+    "appId": "com.asishkumar.three-yawns",
+    "productName": "Three Yawns",
+    "copyright": "Copyright (c) 2026 Asish Kumar",
+    "directories": {
+      "output": "release",
+      "buildResources": "build"
+    },
+    "artifactName": "Three-Yawns-${version}-${os}-${arch}.${ext}",
+    "asar": true,
+    "files": [
+      "dist/main/**",
+      "dist/preload/**",
+      "dist/renderer/**",
+      "dist/assets/**",
+      "package.json",
+      "node_modules/**",
+      "!node_modules/@smartspectra/node-sdk-*/**",
+      "!node_modules/@smartspectra/node-sdk/samples/**",
+      "!node_modules/@smartspectra/node-sdk/docs/**",
+      "!**/*.map",
+      "!node_modules/koffi/build/koffi/{freebsd,openbsd,musl}*/**",
+      "!node_modules/koffi/build/koffi/linux_{armhf,ia32,loong64,riscv64d}/**",
+      "!node_modules/koffi/build/koffi/win32_{arm64,ia32}/**",
+      "!node_modules/koffi/{src,vendor,doc}/**"
+    ],
+    "mac": {
+      "category": "public.app-category.lifestyle",
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "arm64"
+          ]
+        },
+        {
+          "target": "zip",
+          "arch": [
+            "arm64"
+          ]
+        }
+      ],
+      "identity": "-",
+      "hardenedRuntime": true,
+      "gatekeeperAssess": false,
+      "entitlements": "build/entitlements.mac.plist",
+      "entitlementsInherit": "build/entitlements.mac.plist",
+      "extendInfo": {
+        "NSCameraUsageDescription": "Three Yawns watches for yawns during the evening hours you choose. No picture leaves this computer."
+      },
+      "extraResources": [
+        {
+          "from": "node_modules/@smartspectra/node-sdk-darwin-${arch}/",
+          "to": "smartspectra"
+        }
+      ]
+    },
+    "dmg": {
+      "title": "Three Yawns"
+    },
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "extraResources": [
+        {
+          "from": "node_modules/@smartspectra/node-sdk-win32-${arch}/",
+          "to": "smartspectra"
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "deleteAppDataOnUninstall": false
+    },
+    "linux": {
+      "target": [
+        {
+          "target": "AppImage",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "category": "Utility",
+      "synopsis": "After your third yawn of the night, your screen dims and shows the bedtime list you wrote.",
+      "extraResources": [
+        {
+          "from": "node_modules/@smartspectra/node-sdk-linux-${arch}/",
+          "to": "smartspectra"
+        }
+      ]
+    }
   }
 }
