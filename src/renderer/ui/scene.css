@@ -1,0 +1,126 @@
+/* Thread, stars and hills. */
+
+.hanging {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  will-change: transform;
+}
+.thread {
+  width: 1.5px;
+  flex: none;
+  background: var(--thread);
+  border-radius: 1px;
+}
+
+.stars {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.star {
+  position: absolute;
+  animation: twinkle 4s ease-in-out infinite;
+  transform: translate(-50%, -50%);
+}
+@keyframes twinkle {
+  0%,
+  100% {
+    opacity: 0.25;
+    transform: translate(-50%, -50%) scale(0.8) rotate(0deg);
+  }
+  50% {
+    opacity: 0.95;
+    transform: translate(-50%, -50%) scale(1.1) rotate(8deg);
+  }
+}
+
+.hills {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: min(46vh, 420px);
+  pointer-events: none;
+}
+.hills .sheet {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  width: 100%;
+  height: 100%;
+  transform: translateY(105%);
+  transition: transform 1500ms var(--ease-out);
+}
+.hills.is-up .sheet {
+  transform: translateY(0);
+}
+.hills .sheet-1 {
+  transition-delay: 0ms;
+  transition-duration: 1900ms;
+}
+.hills .sheet-2 {
+  transition-delay: 140ms;
+  transition-duration: 1700ms;
+}
+.hills .sheet-3 {
+  transition-delay: 280ms;
+  transition-duration: 1500ms;
+}
+.hills .sheet-4 {
+  transition-delay: 420ms;
+  transition-duration: 1300ms;
+}
+.hills .horizon {
+  position: absolute;
+  left: -10%;
+  right: -10%;
+  bottom: 22%;
+  height: 70%;
+  background: radial-gradient(ellipse 55% 60% at 50% 100%, rgba(199, 119, 95, 0.5), rgba(90, 62, 92, 0.28) 45%, transparent 72%);
+  opacity: 0;
+  transition: opacity 2400ms ease 300ms;
+}
+.hills.is-up .horizon {
+  opacity: 1;
+}
+.hills .window {
+  fill: var(--amber);
+  filter: drop-shadow(0 0 7px rgba(242, 185, 92, 0.9));
+  transition:
+    fill 2600ms ease,
+    filter 2600ms ease;
+}
+.hills.is-asleep .window {
+  fill: #141a33;
+  filter: none;
+}
+.hills .owl-shut {
+  opacity: 0;
+  transition: opacity 600ms ease 1200ms;
+}
+.hills .owl-open {
+  transition: opacity 600ms ease 1200ms;
+  animation: owl-blink 6.5s steps(1) infinite;
+}
+.hills.is-asleep .owl-open {
+  opacity: 0;
+  animation: none;
+}
+.hills.is-asleep .owl-shut {
+  opacity: 1;
+}
+@keyframes owl-blink {
+  0%,
+  96% {
+    transform: scaleY(1);
+  }
+  97%,
+  100% {
+    transform: scaleY(0.1);
+  }
+}
+.hills .owl-open circle {
+  transform-box: fill-box;
+  transform-origin: center;
+}

@@ -18,10 +18,14 @@
     "preact": "^10.29.8"
   },
   "devDependencies": {
+    "@fontsource/kalam": "^6.0.0",
+    "@fontsource/nunito": "^6.0.0",
+    "@fontsource/young-serif": "^6.0.0",
     "@types/node": "^24.19.5",
     "electron": "^43.8.1",
     "electron-builder": "^26.18.0",
     "esbuild": "^0.25.12",
+    "playwright-core": "^1.66.1",
     "typescript": "^5.9.3",
     "vitest": "^3.2.7"
   }

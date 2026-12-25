@@ -1,0 +1,213 @@
+/*
+ * Paper Moon: a night made of cut paper.
+ * Cream, never white. Navy, never black. One amber, kept for the thing you can press.
+ */
+@font-face {
+  font-family: 'Young Serif';
+  src: url('@fontsource/young-serif/files/young-serif-latin-400-normal.woff2') format('woff2');
+  font-weight: 400;
+  font-display: block;
+}
+@font-face {
+  font-family: 'Kalam';
+  src: url('@fontsource/kalam/files/kalam-latin-300-normal.woff2') format('woff2');
+  font-weight: 300;
+  font-display: block;
+}
+@font-face {
+  font-family: 'Kalam';
+  src: url('@fontsource/kalam/files/kalam-latin-400-normal.woff2') format('woff2');
+  font-weight: 400;
+  font-display: block;
+}
+@font-face {
+  font-family: 'Kalam';
+  src: url('@fontsource/kalam/files/kalam-latin-700-normal.woff2') format('woff2');
+  font-weight: 700;
+  font-display: block;
+}
+@font-face {
+  font-family: 'Nunito';
+  src: url('@fontsource/nunito/files/nunito-latin-600-normal.woff2') format('woff2');
+  font-weight: 600;
+  font-display: block;
+}
+@font-face {
+  font-family: 'Nunito';
+  src: url('@fontsource/nunito/files/nunito-latin-800-normal.woff2') format('woff2');
+  font-weight: 800;
+  font-display: block;
+}
+
+:root {
+  --night-0: #0e1326;
+  --night-1: #1b2440;
+  --night-2: #2c3a5e;
+  --night-3: #40507a;
+  --plum: #5a3e5c;
+  --rose: #c7775f;
+  --moon: #f3e3b8;
+  --moon-shade: #e2cf9d;
+  --amber: #f2b95c;
+  --amber-deep: #d9963a;
+  --paper: #f7efdd;
+  --paper-edge: #e6d9bf;
+  --ink: #2a2233;
+  --ink-soft: #5d5266;
+  --sage: #9dbfa5;
+  --morning: #c9dad6;
+  --shadow: rgba(6, 8, 22, 0.55);
+  --thread: rgba(233, 220, 195, 0.6);
+
+  --display: 'Young Serif', 'Iowan Old Style', Georgia, serif;
+  --hand: 'Kalam', 'Bradley Hand', cursive;
+  --small: 'Nunito', system-ui, sans-serif;
+
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-swing: cubic-bezier(0.34, 1.56, 0.64, 1);
+
+  color-scheme: dark;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  background: transparent;
+  color: var(--paper);
+  font-family: var(--small);
+  font-weight: 600;
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+  cursor: default;
+}
+
+#root {
+  height: 100%;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+  border: 0;
+  background: none;
+  padding: 0;
+  cursor: pointer;
+}
+
+svg {
+  display: block;
+  overflow: visible;
+}
+
+.defs {
+  position: absolute;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+}
+
+/* ---- the one button --------------------------------------------------------------------- */
+
+.press {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 46px;
+  padding: 0 26px 2px;
+  font-family: var(--display);
+  font-size: 18px;
+  color: var(--ink);
+  background: var(--amber);
+  border-radius: 23px 25px 22px 26px / 24px 22px 26px 23px;
+  box-shadow:
+    0 3px 0 var(--amber-deep),
+    0 10px 18px -6px var(--shadow);
+  transform: rotate(-0.6deg);
+  transition:
+    transform 160ms var(--ease-out),
+    box-shadow 160ms var(--ease-out),
+    filter 160ms;
+}
+.press:hover {
+  transform: rotate(-0.6deg) translateY(-1px);
+  filter: brightness(1.05);
+}
+.press:active {
+  transform: rotate(-0.6deg) translateY(3px);
+  box-shadow:
+    0 0 0 var(--amber-deep),
+    0 4px 8px -4px var(--shadow);
+}
+.press:focus-visible,
+.quiet:focus-visible,
+.tick:focus-visible {
+  outline: 2px solid var(--moon);
+  outline-offset: 4px;
+}
+.press[disabled] {
+  opacity: 0.45;
+  pointer-events: none;
+}
+
+/* A second, quieter thing to press: handwriting with a pencil underline. */
+.quiet {
+  font-family: var(--hand);
+  font-size: 18px;
+  color: var(--moon);
+  opacity: 0.78;
+  padding: 4px 2px;
+  background: linear-gradient(currentColor, currentColor) 0 100% / 100% 1.5px no-repeat;
+  transition: opacity 160ms;
+}
+.quiet:hover {
+  opacity: 1;
+}
+
+/* ---- paper ------------------------------------------------------------------------------ */
+
+.paper {
+  position: relative;
+  background: var(--paper);
+  color: var(--ink);
+  border-radius: 7px 9px 6px 8px / 8px 6px 9px 7px;
+  box-shadow:
+    0 1px 0 var(--paper-edge),
+    4px 10px 22px -4px var(--shadow);
+}
+.paper::after {
+  /* paper grain */
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  opacity: 0.5;
+  mix-blend-mode: multiply;
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' seed='7'/><feColorMatrix values='0 0 0 0 0.55  0 0 0 0 0.48  0 0 0 0 0.36  0 0 0 0.16 0'/></filter><rect width='160' height='160' filter='url(%23n)'/></svg>");
+}
+
+.hand {
+  font-family: var(--hand);
+}
+.display {
+  font-family: var(--display);
+  font-weight: 400;
+  letter-spacing: -0.005em;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 1ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 1ms !important;
+  }
+}

@@ -1,0 +1,639 @@
+/**
+ * Three Yawns: main process.
+ *
+ * One controller decides, every few seconds and after every event, whether the camera
+ * should be on. It is on only (a) inside the evening window the person chose, until the
+ * list is done, and (b) during the yawn test they start by hand. Whenever it is on, the
+ * moon is on screen.
+ */
+import { app, ipcMain, Menu, nativeImage, powerMonitor, screen, session, shell, systemPreferences, Tray } from 'electron';
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+// In a packaged build the SDK's native library sits beside the app, not inside the archive.
+// This has to be set before the SDK is first required (see sensor.ts).
+if (app.isPackaged) {
+  const lib = { darwin: 'libsmartspectra_capi.dylib', win32: 'smartspectra_capi.dll', linux: 'libsmartspectra_capi.so' }[
+    process.platform as 'darwin' | 'win32' | 'linux'
+  ];
+  if (lib) process.env.SMARTSPECTRA_CAPI_PATH = join(process.resourcesPath, 'smartspectra', lib);
+}
+
+import { Evening } from '../core/evening';
+import { currentSpan, nextSpan, windowMinutes, type WindowSpan } from '../core/window';
+import { personalise, YawnDetector, type DetectorEvent } from '../core/yawn-detector';
+import type { FaceFeatures } from '../core/landmarks';
+import {
+  CHANNEL,
+  type Action,
+  type AppState,
+  type Cue,
+  type Live,
+  type Night,
+  type Settings,
+  type Tonight,
+  type YawnTest,
+} from '../shared/types';
+import { Sensor, type Source } from './sensor';
+import { Store } from './store';
+import { Windows } from './windows';
+
+const DEV = !app.isPackaged;
+const TALK_MS = 15_000;
+const TEST_YAWNS = 3;
+const LIVE_EVERY_MS = 33;
+
+/** Developing only: a `.env` beside package.json may hold SMARTSPECTRA_API_KEY. */
+function loadDevEnv(): void {
+  if (!DEV) return;
+  const file = join(app.getAppPath(), '.env');
+  if (!existsSync(file)) return;
+  for (const line of readFileSync(file, 'utf8').split('\n')) {
+    const m = /^\s*([A-Z0-9_]+)\s*=\s*(.*?)\s*$/.exec(line);
+    if (m && process.env[m[1]!] === undefined) process.env[m[1]!] = m[2]!.replace(/^['"]|['"]$/g, '');
+  }
+}
+
+class Controller {
+  private readonly store = new Store();
+  private readonly sensor = new Sensor();
+  private readonly windows = new Windows();
+  private detector = new YawnDetector();
+  private evening = new Evening();
+  private night: Night | null = null;
+  private paused = false;
+  /** A window started by hand before the usual time. */
+  private early: WindowSpan | null = null;
+  private goodnight = false;
+  private test: YawnTest | null = null;
+  private testPeaks: number[] = [];
+  private testHolds: number[] = [];
+  private testStartedAt = 0;
+  private testYawnStepAt = 0;
+  private testFinishTimer: NodeJS.Timeout | null = null;
+  private previewWanted = false;
+  private asleep = false;
+  private tray: Tray | null = null;
+  private lastLiveAt = 0;
+  private lastFaceWallAt = 0;
+  private breathMean = 0;
+  private breathDev = 0;
+  private breathNow = 0;
+  private broadcastQueued = false;
+  /** Developing only: play a recorded clip through the SDK instead of opening the camera. */
+  private readonly clip: string | null = DEV ? (process.env.THREE_YAWNS_CLIP ?? null) : null;
+
+  start(): void {
+    const saved = this.store.tonight;
+    if (saved) {
+      this.night = saved.night;
+      this.paused = saved.paused;
+      this.evening = new Evening({}, saved.evening);
+    }
+    this.detector = new YawnDetector(this.store.settings.fit);
+
+    this.sensor.on('state', () => this.broadcast());
+    this.sensor.on('face', (f, t) => this.onFace(f, t));
+    this.sensor.on('breath', (t, v) => this.onBreath(t, v));
+    this.sensor.on('preview', (frame) => {
+      if (!this.previewWanted) return;
+      for (const w of [this.windows.panel, this.windows.moon]) {
+        if (w && !w.isDestroyed()) w.webContents.send(CHANNEL.preview, frame);
+      }
+    });
+    this.sensor.on('ended', () => {
+      // A clip ran out: nothing more to see.
+      if (this.test) this.endTest(false);
+      void this.sensor.stop();
+    });
+
+    ipcMain.handle(CHANNEL.getState, () => this.state());
+    ipcMain.handle(CHANNEL.action, (_e, action: Action) => this.act(action));
+
+    powerMonitor.on('suspend', () => this.sleep());
+    powerMonitor.on('lock-screen', () => this.sleep());
+    powerMonitor.on('shutdown', () => this.sleep());
+    powerMonitor.on('resume', () => this.wake());
+    powerMonitor.on('unlock-screen', () => this.wake());
+    screen.on('display-added', () => this.reconcile());
+    screen.on('display-removed', () => this.reconcile());
+    screen.on('display-metrics-changed', () => this.reconcile());
+
+    this.makeTray();
+    setInterval(() => this.reconcile(), 5000);
+    this.reconcile();
+
+    if (!this.store.settings.ready || this.morning()) this.openPanel();
+  }
+
+  // ----- what is true right now ------------------------------------------------------------
+
+  private span(now = Date.now()): WindowSpan | null {
+    if (this.early && now < this.early.end) return this.early;
+    this.early = null;
+    return currentSpan(now, this.store.settings.window);
+  }
+
+  private morning(): Night | null {
+    return this.store.nights.find((n) => !n.seen && n.endedAt !== null && n.yawns.length > 0) ?? null;
+  }
+
+  private tonight(now = Date.now()): Tonight {
+    const span = this.span(now);
+    const next = span ? null : nextSpan(now, this.store.settings.window);
+    const snap = this.evening.snapshot(now);
+    return {
+      ...snap,
+      span: span ? { start: span.start, end: span.end, nightId: span.nightId } : null,
+      next: next ? { start: next.start, end: next.end } : null,
+      paused: this.paused,
+      early: span !== null && span === this.early,
+      goodnight: this.goodnight,
+      ticked: this.night?.ticked ?? [],
+      lastYawnAt: snap.yawns.length ? snap.yawns[snap.yawns.length - 1]! : null,
+    };
+  }
+
+  private state(): AppState {
+    return {
+      settings: this.store.settings,
+      hasKey: this.store.getKey() !== null,
+      sensor: this.sensor.state,
+      tonight: this.tonight(),
+      test: this.test,
+      lastCheck: this.store.lastCheck,
+      nights: this.store.nights.slice(0, 60),
+      morning: this.morning(),
+      moon: this.windows.moonBounds(this.store.settings.moonAt),
+      platform: process.platform as AppState['platform'],
+      version: app.getVersion(),
+      sdkVersion: Sensor.sdkVersion(),
+    };
+  }
+
+  private broadcast(): void {
+    if (this.broadcastQueued) return;
+    this.broadcastQueued = true;
+    setImmediate(() => {
+      this.broadcastQueued = false;
+      const s = this.state();
+      for (const w of this.windows.all()) w.webContents.send(CHANNEL.state, s);
+      this.refreshTray();
+    });
+  }
+
+  private cue(c: Cue): void {
+    for (const w of this.windows.all()) w.webContents.send(CHANNEL.cue, c);
+  }
+
+  // ----- deciding whether the camera is on -------------------------------------------------
+
+  private reconcile(): void {
+    const now = Date.now();
+    const s = this.store.settings;
+    const span = this.span(now);
+
+    // A new evening window: file the old night and start a fresh one.
+    if (span && s.ready && (!this.night || this.night.id !== span.nightId)) {
+      this.closeNight(now);
+      this.night = {
+        id: span.nightId,
+        startedAt: now,
+        endedAt: null,
+        seenMs: 0,
+        unseenMs: 0,
+        yawns: [],
+        refused: {},
+        bedtimeAt: null,
+        notYets: 0,
+        ticked: s.list.map(() => false),
+        doneAt: null,
+        lidClosedAt: null,
+        seen: false,
+      };
+      this.evening = new Evening();
+      this.paused = false;
+      this.goodnight = false;
+      this.detector = new YawnDetector(s.fit);
+      this.persistNight();
+    }
+    // The window is over: the night is finished.
+    if (!span && this.night && !this.goodnight) this.closeNight(now);
+
+    const phase = this.evening.snapshot(now).phase;
+    const key = this.store.getKey();
+    const testing = this.test !== null && this.test.step !== 'done';
+    const watching = !testing && !this.asleep && s.ready && !!span && !!this.night && !this.paused && phase !== 'done';
+
+    if ((testing || watching) && key) {
+      void this.ensureCamera().then((ok) => {
+        if (!ok) return;
+        const source: Source = this.clip ? { kind: 'clip', path: this.clip } : { kind: 'camera' };
+        void this.sensor.start(key, source);
+      });
+    } else if (this.sensor.running) {
+      void this.sensor.stop();
+    }
+    this.sensor.setPreview(this.previewWanted && (testing || watching));
+
+    // The moon is up exactly while the evening camera is (or would be) on.
+    if (watching && phase !== 'bedtime') {
+      this.windows.showMoon(s.moonAt);
+    } else {
+      this.windows.hideMoon();
+    }
+
+    // Overlays: clear and click-through until the second yawn, then warm, then the list.
+    const stage = this.evening.snapshot(now).stage;
+    const overlayNeeded = !!this.night && !this.paused && (this.goodnight || (watching && (stage >= 2 || phase === 'bedtime')));
+    if (overlayNeeded) {
+      this.windows.ensureOverlays();
+      this.windows.setOverlayInteractive(phase === 'bedtime' || this.goodnight);
+    } else {
+      this.windows.closeOverlays();
+    }
+
+    this.broadcast();
+  }
+
+  /** macOS asks once; other systems have no per-app prompt. Returns false when access is refused. */
+  private async ensureCamera(): Promise<boolean> {
+    if (process.platform !== 'darwin' || this.clip) return true;
+    const status = systemPreferences.getMediaAccessStatus('camera');
+    if (status === 'granted') return true;
+    if (status === 'not-determined') return systemPreferences.askForMediaAccess('camera');
+    return false;
+  }
+
+  private persistNight(): void {
+    this.store.setTonight(
+      this.night ? { night: this.night, evening: this.evening.snapshot(Date.now()), paused: this.paused } : null,
+    );
+  }
+
+  private closeNight(now: number): void {
+    if (!this.night) return;
+    const night = { ...this.night, endedAt: this.night.endedAt ?? now };
+    // An evening with nothing in it is not worth a morning card.
+    if (night.yawns.length > 0 || night.seenMs > 60_000) this.store.fileNight(night);
+    this.night = null;
+    this.evening = new Evening();
+    this.goodnight = false;
+    this.early = null;
+    this.store.setTonight(null);
+  }
+
+  // ----- frames from the camera ------------------------------------------------------------
+
+  private onBreath(t: number, v: number): void {
+    this.detector.pushBreath(t, v);
+    // Scaled against its own recent swing, for drawing only.
+    this.breathMean += (v - this.breathMean) * 0.01;
+    this.breathDev += (Math.abs(v - this.breathMean) - this.breathDev) * 0.01;
+    this.breathNow = this.breathDev > 1e-9 ? Math.max(-1, Math.min(1, (v - this.breathMean) / (2.5 * this.breathDev))) : 0;
+  }
+
+  private onFace(f: FaceFeatures | null, t: number): void {
+    const now = Date.now();
+    const dt = this.lastFaceWallAt ? Math.min(1000, now - this.lastFaceWallAt) : 0;
+    this.lastFaceWallAt = now;
+    if (this.night && !this.test) {
+      if (f) this.night.seenMs += dt;
+      else this.night.unseenMs += dt;
+    }
+    if (this.test?.step === 'talk' && f) {
+      this.test = { ...this.test, talkLeftMs: Math.max(0, this.test.talkLeftMs - dt) };
+      if (this.test.talkLeftMs === 0) {
+        this.test = { ...this.test, step: 'yawn' };
+        this.testYawnStepAt = now;
+      }
+      this.broadcast();
+    }
+
+    for (const e of this.detector.push(f, t)) this.onDetector(e, now);
+
+    if (now - this.lastLiveAt >= LIVE_EVERY_MS) {
+      this.lastLiveAt = now;
+      const rest = this.detector.restingEye;
+      const live: Live = {
+        open: f ? this.detector.openness : 0,
+        breath: this.breathNow,
+        eyes: f && rest ? Math.min(1.2, f.eye / rest) : 1,
+        seen: f !== null,
+        following: this.detector.following,
+      };
+      for (const w of this.windows.all()) w.webContents.send(CHANNEL.live, live);
+    }
+  }
+
+  private onDetector(e: DetectorEvent, now: number): void {
+    if (this.test) {
+      this.onTestEvent(e, now);
+      return;
+    }
+    if (!this.night) return;
+    if (e.kind === 'rejected') {
+      this.night.refused[e.reason] = (this.night.refused[e.reason] ?? 0) + 1;
+      this.cue({ type: 'refused', reason: e.reason });
+      this.persistNight();
+      return;
+    }
+    if (e.kind !== 'yawn') return;
+
+    this.night.yawns.push({ t: now, holdMs: Math.round(e.holdMs), eyes: e.votes.eyes, breath: e.votes.breath });
+    const bedtime = this.evening.yawn(now);
+    const snap = this.evening.snapshot(now);
+    this.cue({ type: 'yawn', stage: snap.stage, needed: snap.needed });
+    if (bedtime) {
+      this.night.bedtimeAt ??= now;
+      this.night.ticked = this.store.settings.list.map((_, i) => this.night!.ticked[i] ?? false);
+      this.cue({ type: 'bedtime' });
+    }
+    this.persistNight();
+    this.reconcile();
+  }
+
+  // ----- the yawn test ---------------------------------------------------------------------
+
+  private startTest(): void {
+    this.endTest(false);
+    // The test starts from the standard thresholds, not from an earlier fit.
+    this.detector = new YawnDetector();
+    this.testPeaks = [];
+    this.testHolds = [];
+    this.testStartedAt = Date.now();
+    this.testYawnStepAt = 0;
+    this.test = { step: 'talk', talkLeftMs: TALK_MS, falseCounts: 0, yawns: 0, needed: TEST_YAWNS, lastRefused: null };
+    this.reconcile();
+  }
+
+  private onTestEvent(e: DetectorEvent, now: number): void {
+    const test = this.test;
+    if (!test || test.step === 'done') return;
+    if (e.kind === 'rejected') {
+      this.test = { ...test, lastRefused: e.reason };
+      this.cue({ type: 'refused', reason: e.reason });
+    } else if (e.kind === 'yawn') {
+      if (test.step === 'talk') {
+        this.test = { ...test, falseCounts: test.falseCounts + 1 };
+      } else {
+        const yawns = test.yawns + 1;
+        this.test = { ...test, yawns, lastRefused: null };
+        this.cue({ type: 'yawn', stage: yawns, needed: test.needed });
+        if (yawns >= test.needed) {
+          // Wait for the mouth to close so the last yawn's full size is known.
+          this.testFinishTimer = setTimeout(() => this.finishTest(now), 8000);
+        }
+      }
+    } else if (e.kind === 'closed' && test.step === 'yawn') {
+      this.testPeaks.push(e.peakGape);
+      this.testHolds.push(e.totalMs);
+      if (test.yawns >= test.needed) this.finishTest(now);
+    }
+    this.broadcast();
+  }
+
+  private finishTest(now: number): void {
+    if (this.testFinishTimer) clearTimeout(this.testFinishTimer);
+    this.testFinishTimer = null;
+    const test = this.test;
+    if (!test || test.step === 'done') return;
+    const fit = personalise(this.testPeaks, this.testHolds);
+    this.store.patchSettings({ fit, fittedAt: now });
+    this.store.setLastCheck({
+      at: now,
+      talkMs: TALK_MS,
+      falseCounts: test.falseCounts,
+      yawns: test.yawns,
+      yawnStepS: Math.round((now - this.testYawnStepAt) / 1000),
+    });
+    this.test = { ...test, step: 'done' };
+    this.detector = new YawnDetector(fit);
+    this.cue({ type: 'done' });
+    this.reconcile();
+  }
+
+  private endTest(keepResult: boolean): void {
+    if (this.testFinishTimer) clearTimeout(this.testFinishTimer);
+    this.testFinishTimer = null;
+    if (!this.test) return;
+    if (!keepResult) this.detector = new YawnDetector(this.store.settings.fit);
+    this.test = null;
+  }
+
+  // ----- what the windows ask for ----------------------------------------------------------
+
+  private async act(a: Action): Promise<void> {
+    const now = Date.now();
+    switch (a.type) {
+      case 'save-settings': {
+        const patch: Partial<Settings> = { ...a.patch };
+        if (patch.list) patch.list = patch.list.map((x) => x.trim()).filter(Boolean).slice(0, 7);
+        this.store.patchSettings(patch);
+        if (patch.list && this.night) this.night.ticked = patch.list.map((_, i) => this.night!.ticked[i] ?? false);
+        if (patch.openAtLogin !== undefined && process.platform !== 'linux') {
+          app.setLoginItemSettings({ openAtLogin: patch.openAtLogin, openAsHidden: true });
+        }
+        break;
+      }
+      case 'set-key':
+        this.store.setKey(a.key);
+        break;
+      case 'finish-setup':
+        this.store.patchSettings({ ready: true });
+        this.endTest(true);
+        break;
+      case 'test-start':
+        this.startTest();
+        return;
+      case 'test-stop':
+        this.endTest(this.test?.step === 'done');
+        break;
+      case 'preview':
+        this.previewWanted = a.on;
+        break;
+      case 'start-now': {
+        const length = windowMinutes(this.store.settings.window) * 60_000;
+        const d = new Date(now);
+        const id = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+        this.early = { start: now, end: now + length, nightId: this.night?.id ?? id };
+        this.paused = false;
+        break;
+      }
+      case 'pause-tonight':
+        this.paused = a.paused;
+        if (a.paused) this.early = null;
+        this.persistNight();
+        break;
+      case 'not-yet':
+        this.evening.notYet();
+        if (this.night) this.night.notYets = this.evening.snapshot(now).notYets;
+        this.cue({ type: 'lifted' });
+        this.persistNight();
+        break;
+      case 'tick': {
+        if (!this.night || this.evening.snapshot(now).phase !== 'bedtime') break;
+        const ticked = this.store.settings.list.map((_, i) => this.night!.ticked[i] ?? false);
+        if (a.index >= 0 && a.index < ticked.length) ticked[a.index] = a.done;
+        this.night.ticked = ticked;
+        if (ticked.every(Boolean)) {
+          this.evening.listDone(now);
+          this.night.doneAt = now;
+          this.goodnight = true;
+          this.cue({ type: 'done' });
+        }
+        this.persistNight();
+        break;
+      }
+      case 'goodnight-seen':
+        this.goodnight = false;
+        break;
+      case 'open-panel':
+        this.openPanel(a.route);
+        return;
+      case 'close-panel':
+        this.windows.closePanel();
+        return;
+      case 'morning-seen':
+        this.store.updateNight(a.id, { seen: true });
+        break;
+      case 'delete-everything':
+        await this.sensor.stop();
+        this.endTest(false);
+        this.night = null;
+        this.evening = new Evening();
+        this.paused = false;
+        this.early = null;
+        this.goodnight = false;
+        this.store.deleteEverything();
+        this.detector = new YawnDetector();
+        if (process.platform !== 'linux') app.setLoginItemSettings({ openAtLogin: false });
+        break;
+      case 'moon-drag': {
+        const at = this.windows.dragMoon(a.x);
+        if (at) this.store.patchSettings({ moonAt: at });
+        return;
+      }
+      case 'moon-hover':
+        this.windows.setMoonHover(a.on);
+        return;
+      case 'open-link':
+        if (/^https:\/\//.test(a.url)) void shell.openExternal(a.url);
+        return;
+      case 'quit':
+        this.quit();
+        return;
+    }
+    this.reconcile();
+  }
+
+  private openPanel(route?: string): void {
+    const win = this.windows.openPanel(() => {
+      // Closing the panel ends a test in progress and any preview.
+      this.previewWanted = false;
+      if (this.test) this.endTest(this.test.step === 'done');
+      this.reconcile();
+    });
+    if (route) {
+      const send = () => win.webContents.send(CHANNEL.route, route);
+      if (win.webContents.isLoading()) win.webContents.once('did-finish-load', send);
+      else send();
+    }
+  }
+
+  // ----- lid closed, lid open --------------------------------------------------------------
+
+  private sleep(): void {
+    if (this.asleep) return;
+    this.asleep = true;
+    const now = Date.now();
+    if (this.night && this.night.bedtimeAt && !this.night.lidClosedAt) {
+      // Bedtime was reached and now the lid is closed: that ends the night.
+      this.night.lidClosedAt = now;
+      this.night.endedAt = now;
+      this.goodnight = false;
+      this.closeNight(now);
+    } else {
+      this.persistNight();
+    }
+    this.store.flush();
+    void this.sensor.stop();
+    this.windows.closeOverlays();
+    this.windows.hideMoon();
+  }
+
+  private wake(): void {
+    if (!this.asleep) return;
+    this.asleep = false;
+    this.lastFaceWallAt = 0;
+    this.reconcile();
+    const hour = new Date().getHours();
+    if (this.morning() && hour >= 4 && hour < 15) this.openPanel('morning');
+  }
+
+  // ----- tray ------------------------------------------------------------------------------
+
+  private makeTray(): void {
+    const file = join(__dirname, '../assets', process.platform === 'darwin' ? 'trayTemplate.png' : 'tray.png');
+    const image = existsSync(file) ? nativeImage.createFromPath(file) : nativeImage.createEmpty();
+    if (process.platform === 'darwin') image.setTemplateImage(true);
+    this.tray = new Tray(image);
+    this.tray.setToolTip('Three Yawns');
+    this.tray.on('click', () => this.openPanel());
+    this.refreshTray();
+  }
+
+  private refreshTray(): void {
+    if (!this.tray) return;
+    const t = this.tonight();
+    const watching = this.sensor.running;
+    const items: Electron.MenuItemConstructorOptions[] = [
+      { label: 'Open Three Yawns', click: () => this.openPanel() },
+      { type: 'separator' },
+    ];
+    if (this.store.settings.ready) {
+      if (t.span && !t.paused && t.phase !== 'done') {
+        items.push({ label: 'Stop for tonight', click: () => void this.act({ type: 'pause-tonight', paused: true }) });
+      } else if (t.span && t.paused) {
+        items.push({ label: 'Carry on tonight', click: () => void this.act({ type: 'pause-tonight', paused: false }) });
+      } else if (!t.span) {
+        items.push({ label: 'Start my evening now', click: () => void this.act({ type: 'start-now' }) });
+      }
+      items.push({ label: watching ? 'Camera is on' : 'Camera is off', enabled: false }, { type: 'separator' });
+    }
+    items.push({ label: 'Quit', click: () => this.quit() });
+    this.tray.setContextMenu(Menu.buildFromTemplate(items));
+  }
+
+  private quit(): void {
+    this.persistNight();
+    this.store.flush();
+    void this.sensor.stop().finally(() => app.exit(0));
+  }
+
+  showPanel(): void {
+    this.openPanel();
+  }
+}
+
+// ----- start-up ------------------------------------------------------------------------------
+
+if (!app.requestSingleInstanceLock()) {
+  app.quit();
+} else {
+  let controller: Controller | null = null;
+  app.on('second-instance', () => controller?.showPanel());
+  // This is a tray app: closing the panel leaves it running.
+  app.on('window-all-closed', () => {});
+  app.on('activate', () => controller?.showPanel());
+
+  void app.whenReady().then(() => {
+    loadDevEnv();
+    // No window ever needs the camera, the microphone or anything else from the browser side:
+    // the SDK opens the camera in this process.
+    session.defaultSession.setPermissionRequestHandler((_wc, _permission, callback) => callback(false));
+    session.defaultSession.setPermissionCheckHandler(() => false);
+    controller = new Controller();
+    controller.start();
+  });
+}

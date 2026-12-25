@@ -1,7 +1,7 @@
 // Bundles the three parts of the app with esbuild:
 //   main     → Node/Electron main process (CommonJS, SDK left external so koffi can load its native library)
 //   preload  → the small bridge exposed to every window
-//   renderer → one bundle per window (companion moon, panel, overlay)
+//   renderer → one bundle per window (moon, panel, overlay)
 import { build, context } from 'esbuild';
 import { cp, mkdir, rm } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
@@ -39,7 +39,7 @@ const targets = [
   {
     ...common,
     entryPoints: {
-      companion: 'src/renderer/companion/index.tsx',
+      moon: 'src/renderer/moon/index.tsx',
       panel: 'src/renderer/panel/index.tsx',
       overlay: 'src/renderer/overlay/index.tsx',
     },

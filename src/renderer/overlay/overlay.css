@@ -1,0 +1,340 @@
+.overlay {
+  --warm-time: 40s;
+  --dusk-time: 2600ms;
+  --wait: 600ms;
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+}
+.overlay.is-fast {
+  --warm-time: 1ms;
+  --dusk-time: 1ms;
+  --wait: 0ms;
+}
+.overlay.is-fast *,
+.overlay.is-fast *::before {
+  transition-duration: 1ms !important;
+  transition-delay: 0ms !important;
+  animation-duration: 1ms !important;
+  animation-delay: 0ms !important;
+}
+
+/* ---- second yawn: the screen warms, slowly enough that you notice only afterwards -------- */
+.warm {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  background:
+    radial-gradient(ellipse 120% 120% at 50% 50%, transparent 55%, rgba(38, 16, 6, 0.26) 100%),
+    radial-gradient(circle 90vmax at var(--x, 85%) 0%, rgba(255, 154, 77, 0.2), rgba(255, 154, 77, 0.115) 70%);
+  transition: opacity 2400ms ease;
+}
+.is-warm .warm {
+  opacity: 1;
+  transition: opacity var(--warm-time) ease-in;
+}
+
+/* ---- third yawn: dusk falls from the top ------------------------------------------------- */
+.dusk {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 150vh;
+  background: linear-gradient(to bottom, rgba(11, 10, 22, 0.9) 0, rgba(14, 16, 36, 0.86) 66.7%, rgba(14, 16, 36, 0) 100%);
+  transform: translateY(-150vh);
+  transition: transform 900ms ease-in;
+}
+.is-night .dusk {
+  transform: translateY(0);
+  transition: transform var(--dusk-time) cubic-bezier(0.5, 0, 0.3, 1) var(--wait);
+}
+.deeper {
+  position: absolute;
+  inset: 0;
+  background: rgba(7, 7, 15, 0.82);
+  opacity: 0;
+  transition: opacity 900ms ease;
+}
+.is-done .deeper {
+  opacity: 1;
+  transition: opacity 20s ease-in 1500ms;
+}
+.is-done.is-fast .deeper {
+  opacity: 0.6;
+}
+
+.night-stars {
+  animation: fade-in 2400ms ease 1600ms both;
+}
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+.overlay .hills {
+  height: min(44vh, 460px);
+}
+.overlay:not(.is-night) .hills .sheet {
+  transition-duration: 700ms;
+  transition-delay: 0ms;
+}
+.overlay.is-night .hills .sheet-1 {
+  transition-delay: calc(var(--wait) + 500ms);
+}
+.overlay.is-night .hills .sheet-2 {
+  transition-delay: calc(var(--wait) + 640ms);
+}
+.overlay.is-night .hills .sheet-3 {
+  transition-delay: calc(var(--wait) + 780ms);
+}
+.overlay.is-night .hills .sheet-4 {
+  transition-delay: calc(var(--wait) + 920ms);
+}
+
+/* ---- the moon comes down from where it hung --------------------------------------------- */
+.drop {
+  position: absolute;
+  top: var(--y, 0);
+  left: var(--x, 85%);
+  width: 0;
+  display: flex;
+  justify-content: center;
+  transition:
+    left 2200ms cubic-bezier(0.6, 0, 0.3, 1) var(--wait),
+    top 2200ms cubic-bezier(0.6, 0, 0.3, 1) var(--wait);
+}
+.drop.is-lowered {
+  left: 50%;
+  top: 0;
+}
+.drop .hanging > .thread {
+  transition: height 2200ms cubic-bezier(0.6, 0, 0.3, 1) var(--wait);
+}
+.big-moon {
+  transform: scale(0.56);
+  transform-origin: 50% 0;
+  margin-bottom: -66px;
+  transition:
+    transform 2200ms cubic-bezier(0.6, 0, 0.3, 1) var(--wait),
+    margin 2200ms cubic-bezier(0.6, 0, 0.3, 1) var(--wait);
+  filter: drop-shadow(0 0 34px rgba(243, 227, 184, 0.28));
+}
+.is-lowered .big-moon {
+  transform: scale(1);
+  margin-bottom: 0;
+}
+
+/* ---- the list unrolls from the moon ------------------------------------------------------ */
+.list-drop {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  margin-top: -4px;
+  transform-origin: 50% 0;
+  transform: scaleY(0);
+  opacity: 0;
+}
+.is-lowered .list-drop {
+  animation: unroll 900ms var(--ease-swing) calc(var(--wait) + 2400ms) both;
+}
+@keyframes unroll {
+  0% {
+    transform: scaleY(0) rotate(0deg);
+    opacity: 0;
+  }
+  20% {
+    opacity: 1;
+  }
+  100% {
+    transform: scaleY(1) rotate(-1.2deg);
+    opacity: 1;
+  }
+}
+.list {
+  min-width: min(440px, 80vw);
+  max-width: min(640px, 86vw);
+  padding: 36px 44px 26px 34px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.list .hole {
+  position: absolute;
+  top: 10px;
+  left: 50%;
+  width: 11px;
+  height: 11px;
+  margin-left: -5.5px;
+  border-radius: 50%;
+  background: #1a1b33;
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.5);
+}
+
+.tick {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 5px 6px;
+  text-align: left;
+  color: var(--ink);
+  border-radius: 8px;
+  opacity: 0;
+  clip-path: inset(0 100% 0 0);
+}
+.is-lowered .tick {
+  animation: write 620ms ease-out calc(var(--wait) + 3000ms + var(--i) * 180ms) both;
+}
+@keyframes write {
+  from {
+    opacity: 0.6;
+    clip-path: inset(0 100% 0 0);
+  }
+  to {
+    opacity: 1;
+    clip-path: inset(-20px -20px -20px -20px);
+  }
+}
+.tick-star {
+  position: relative;
+  flex: none;
+  width: 34px;
+  height: 34px;
+  transform: rotate(calc(-6deg + var(--i) * 5deg));
+}
+.tick-star svg {
+  position: absolute;
+  inset: 0;
+}
+.tick-star .fill {
+  transform: scale(0);
+  transition: transform 380ms var(--ease-swing);
+}
+.tick.is-done .tick-star .fill {
+  transform: scale(1.08);
+}
+.tick:hover .tick-star .outline {
+  transform: scale(1.1);
+}
+.tick-star .outline {
+  transition: transform 160ms ease;
+}
+/* five specks of paper thrown off by a tick */
+.tick-star i {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 5px;
+  height: 5px;
+  margin: -2.5px;
+  border-radius: 1px;
+  background: var(--amber);
+  opacity: 0;
+}
+.tick.is-done .tick-star i {
+  animation: speck 620ms ease-out both;
+}
+.tick-star i:nth-child(3) {
+  --dx: -22px;
+  --dy: -18px;
+}
+.tick-star i:nth-child(4) {
+  --dx: 20px;
+  --dy: -22px;
+}
+.tick-star i:nth-child(5) {
+  --dx: 26px;
+  --dy: 8px;
+}
+.tick-star i:nth-child(6) {
+  --dx: -8px;
+  --dy: 26px;
+}
+.tick-star i:nth-child(7) {
+  --dx: -27px;
+  --dy: 6px;
+}
+@keyframes speck {
+  0% {
+    opacity: 1;
+    transform: translate(0, 0) rotate(0);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(var(--dx), var(--dy)) rotate(160deg);
+  }
+}
+.tick-text {
+  position: relative;
+  font-size: clamp(28px, 3.1vh + 8px, 40px);
+  line-height: 1.25;
+  padding-top: 5px;
+  transition: color 400ms ease;
+}
+.tick.is-done .tick-text {
+  color: var(--ink-soft);
+}
+.strike {
+  position: absolute;
+  left: -4px;
+  right: -8px;
+  top: 52%;
+  width: calc(100% + 12px);
+  height: 12px;
+  pointer-events: none;
+}
+.strike path {
+  fill: none;
+  stroke: var(--ink);
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  /* The stroke keeps its width when the path is stretched, so dashes are measured in screen pixels. */
+  vector-effect: non-scaling-stroke;
+  stroke-dasharray: 1200;
+  stroke-dashoffset: 1200;
+  transition: stroke-dashoffset 420ms ease-out;
+}
+.tick.is-done .strike path {
+  stroke-dashoffset: 0;
+}
+
+.goodnight {
+  display: grid;
+  grid-template-rows: 0fr;
+  justify-items: center;
+  overflow: hidden;
+  opacity: 0;
+  transition:
+    grid-template-rows 700ms var(--ease-out) 700ms,
+    opacity 900ms ease 900ms;
+}
+.goodnight > div {
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+.is-done .goodnight {
+  grid-template-rows: 1fr;
+  opacity: 1;
+  padding-top: 14px;
+}
+.goodnight .display {
+  font-size: 40px;
+  line-height: 1.15;
+}
+.goodnight .hand {
+  font-size: 20px;
+  color: var(--ink-soft);
+}
+
+.not-yet {
+  position: absolute;
+  right: 44px;
+  bottom: 36px;
+  font-size: 22px;
+  animation: fade-in 900ms ease calc(var(--wait) + 4200ms) both;
+}
