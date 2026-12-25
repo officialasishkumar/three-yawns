@@ -21,7 +21,7 @@ export interface DetectorConfig {
   closeGape: number;
   /** The widest point has to reach at least this gape. */
   peakGape: number;
-  /** Tall and narrow: gape over mouth width at the widest point. */
+  /** Tall and narrow: gape over mouth width, averaged while the mouth is wide open. */
   minMar: number;
   /** How long the mouth has to stay wide open, in milliseconds. */
   minHoldMs: number;
@@ -47,21 +47,29 @@ export interface DetectorConfig {
   maxGapMs: number;
 }
 
+/**
+ * Starting values, set from 33 recorded clips of real people (yawning, talking, laughing,
+ * eating, singing, drinking) rather than from guesswork; see VALIDATION.md. In those clips:
+ *   - speech never held the gape above 0.25 for longer than a quarter of a second,
+ *   - laughs and bites were wide and shallow (gape over width at most 0.43),
+ *   - uncovered yawns peaked between 0.34 and 0.65 and stayed open for 1.3 seconds or more,
+ *     with gape over width of 0.54 or more.
+ */
 export const DEFAULT_CONFIG: DetectorConfig = {
-  openGape: 0.28,
-  closeGape: 0.15,
-  peakGape: 0.4,
-  minMar: 0.5,
-  minHoldMs: 1300,
+  openGape: 0.24,
+  closeGape: 0.14,
+  peakGape: 0.33,
+  minMar: 0.48,
+  minHoldMs: 900,
   maxHoldMs: 12_000,
-  maxWobblePerSec: 1.5,
-  wobbleStep: 0.05,
+  maxWobblePerSec: 2.5,
+  wobbleStep: 0.08,
   eyeNarrowRatio: 0.82,
   deepBreathRatio: 1.5,
   unmeasuredHoldFactor: 1.5,
-  unsupportedHoldFactor: 2,
+  unsupportedHoldFactor: 2.2,
   refractoryMs: 2500,
-  maxYaw: 0.6,
+  maxYaw: 0.8,
   maxGapMs: 700,
 };
 
@@ -113,7 +121,8 @@ interface Candidate {
   lastT: number;
   holdMs: number;
   peak: number;
-  marAtPeak: number;
+  marSum: number;
+  marN: number;
   reversals: number;
   dir: 1 | -1;
   extreme: number;
@@ -210,7 +219,8 @@ export class YawnDetector {
           lastT: f.t,
           holdMs: 0,
           peak: this.gape,
-          marAtPeak: this.mar,
+          marSum: this.mar,
+          marN: 1,
           reversals: 0,
           dir: 1,
           extreme: this.gape,
@@ -229,11 +239,10 @@ export class YawnDetector {
     if (g >= c.openGape) {
       cand.holdMs += dt;
       cand.eyes.push(f.eye);
+      cand.marSum += this.mar;
+      cand.marN++;
     }
-    if (g > cand.peak) {
-      cand.peak = g;
-      cand.marAtPeak = this.mar;
-    }
+    if (g > cand.peak) cand.peak = g;
 
     // Count changes of direction, ignoring ripples smaller than wobbleStep.
     if (cand.dir === 1) {
@@ -307,7 +316,7 @@ export class YawnDetector {
     const c = this.config;
     if (cand.holdMs < c.minHoldMs) return null;
     if (cand.peak < c.peakGape) return null;
-    if (cand.marAtPeak < c.minMar) return null;
+    if (cand.marSum / cand.marN < c.minMar) return null;
     if (this.wobbleRate(cand, now) > c.maxWobblePerSec) return null;
 
     const eyes = this.eyeVote(cand);
@@ -336,7 +345,7 @@ export class YawnDetector {
     if (cand.dead) return cand.dead;
     if (cand.peak < c.peakGape) return 'too-shallow';
     if (cand.holdMs < c.minHoldMs) return 'too-short';
-    if (cand.marAtPeak < c.minMar) return 'too-wide';
+    if (cand.marSum / cand.marN < c.minMar) return 'too-wide';
     if (this.wobbleRate(cand, now) > c.maxWobblePerSec) return 'wobbly';
     return 'no-second-sign';
   }
@@ -363,14 +372,13 @@ export class YawnDetector {
  * Fit the detector to one person from the yawns seen in the set-up test.
  * Uses the smallest of their yawns so that a modest one still counts, inside safe bounds.
  */
-export function personalise(peaks: number[], holdsMs: number[]): Partial<DetectorConfig> {
+export function personalise(peaks: number[], lengthsMs: number[]): Partial<DetectorConfig> {
   if (peaks.length === 0) return {};
-  const smallest = Math.min(...peaks);
-  const peakGape = Math.min(0.5, Math.max(0.3, smallest * 0.75));
-  const openGape = Math.min(peakGape - 0.06, Math.max(0.2, peakGape * 0.7));
-  const out: Partial<DetectorConfig> = { peakGape, openGape, closeGape: openGape * 0.55 };
-  if (holdsMs.length > 0) {
-    out.minHoldMs = Math.min(1600, Math.max(1000, Math.min(...holdsMs) * 0.6));
-  }
+  const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
+  const peakGape = clamp(Math.min(...peaks) * 0.8, 0.27, 0.5);
+  const openGape = clamp(peakGape * 0.72, 0.2, peakGape - 0.05);
+  const out: Partial<DetectorConfig> = { peakGape, openGape, closeGape: openGape * 0.58 };
+  // `lengthsMs` are whole yawns, first opening to closed; the wide part is well under half of that.
+  if (lengthsMs.length > 0) out.minHoldMs = clamp(Math.min(...lengthsMs) * 0.4, 700, 1200);
   return out;
 }

@@ -120,10 +120,10 @@ describe('YawnDetector', () => {
   it('needs a longer hold when the eyes stay open and the breath is ordinary', () => {
     const quiet = (t: number) => Math.sin((2 * Math.PI * 0.25 * t) / 1000);
 
-    // A held "aah" of about two seconds with open eyes: not counted.
+    // A held "aah" of about a second and a half with open eyes: not counted.
     const a = new YawnDetector();
     run(a, 60, rest, { breath: quiet });
-    const short = run(a, 6, (t) => ({ gape: 0.02 + 0.5 * bump(t, 61_000, 400, 2000, 400) }), {
+    const short = run(a, 6, (t) => ({ gape: 0.02 + 0.5 * bump(t, 61_000, 400, 1100, 400) }), {
       from: 60_000,
       breath: quiet,
     });
@@ -146,7 +146,7 @@ describe('YawnDetector', () => {
     const breath = (t: number) =>
       Math.sin((2 * Math.PI * 0.25 * t) / 1000) + 3 * bump(t, 60_500, 1500, 500, 1500);
     run(det, 60, rest, { breath });
-    const e = run(det, 6, (t) => ({ gape: 0.02 + 0.5 * bump(t, 61_000, 800, 1800, 600) }), {
+    const e = run(det, 6, (t) => ({ gape: 0.02 + 0.5 * bump(t, 61_000, 500, 900, 400) }), {
       from: 60_000,
       breath,
     });
@@ -204,11 +204,13 @@ describe('YawnDetector', () => {
 describe('personalise', () => {
   it('fits the thresholds under the smallest yawn seen, inside safe bounds', () => {
     const fit = personalise([0.62, 0.48, 0.7], [2400, 1900, 3100]);
-    expect(fit.peakGape).toBeCloseTo(0.36, 2);
+    expect(fit.peakGape).toBeCloseTo(0.384, 3);
     expect(fit.openGape!).toBeLessThan(fit.peakGape!);
     expect(fit.closeGape!).toBeLessThan(fit.openGape!);
-    expect(fit.minHoldMs).toBeCloseTo(1140, 0);
-    expect(personalise([2], [20_000])).toMatchObject({ peakGape: 0.5, minHoldMs: 1600 });
+    expect(fit.minHoldMs).toBeCloseTo(760, 0);
+    // A huge yawn does not make the app deaf to ordinary ones, and a tiny one does not make it jumpy.
+    expect(personalise([2], [20_000])).toMatchObject({ peakGape: 0.5, minHoldMs: 1200 });
+    expect(personalise([0.2], [900])).toMatchObject({ peakGape: 0.27, minHoldMs: 700 });
     expect(personalise([], [])).toEqual({});
   });
 });

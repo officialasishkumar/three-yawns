@@ -73,6 +73,8 @@ class Controller {
   private testFinishTimer: NodeJS.Timeout | null = null;
   private previewWanted = false;
   private asleep = false;
+  /** macOS refused the camera for this app. */
+  private cameraBlocked = false;
   private tray: Tray | null = null;
   private lastLiveAt = 0;
   private lastFaceWallAt = 0;
@@ -124,6 +126,33 @@ class Controller {
     this.reconcile();
 
     if (!this.store.settings.ready || this.morning()) this.openPanel();
+    if (DEV && process.env.THREE_YAWNS_SNAP) this.snapSoon(process.env.THREE_YAWNS_SNAP);
+  }
+
+  /**
+   * Developing only: a few seconds after start, save a picture of every window to a folder
+   * and quit. Used to check that the real windows render as designed.
+   */
+  private snapSoon(dir: string): void {
+    const wait = Number(process.env.THREE_YAWNS_SNAP_AFTER ?? 5000);
+    setTimeout(() => {
+      void (async () => {
+        const { mkdirSync, writeFileSync } = await import('node:fs');
+        mkdirSync(dir, { recursive: true });
+        const named: [string, Electron.BrowserWindow | null][] = [
+          ['panel', this.windows.panel],
+          ['moon', this.windows.moon],
+          ...[...this.windows.overlays.values()].map((w, i): [string, Electron.BrowserWindow] => [`overlay-${i}`, w]),
+        ];
+        for (const [name, win] of named) {
+          if (!win || win.isDestroyed()) continue;
+          const image = await win.webContents.capturePage();
+          writeFileSync(join(dir, `${name}.png`), image.toPNG());
+        }
+        console.log('[snap] state', JSON.stringify({ sensor: this.sensor.state, hasKey: this.store.getKey() !== null, tonight: this.tonight() }));
+        this.quit();
+      })();
+    }, wait);
   }
 
   // ----- what is true right now ------------------------------------------------------------
@@ -155,10 +184,13 @@ class Controller {
   }
 
   private state(): AppState {
+    const sensor = this.cameraBlocked
+      ? { ...this.sensor.state, status: 'error' as const, trouble: 'camera-denied' as const }
+      : this.sensor.state;
     return {
       settings: this.store.settings,
       hasKey: this.store.getKey() !== null,
-      sensor: this.sensor.state,
+      sensor,
       tonight: this.tonight(),
       test: this.test,
       lastCheck: this.store.lastCheck,
@@ -227,6 +259,10 @@ class Controller {
 
     if ((testing || watching) && key) {
       void this.ensureCamera().then((ok) => {
+        if (this.cameraBlocked !== !ok) {
+          this.cameraBlocked = !ok;
+          this.broadcast();
+        }
         if (!ok) return;
         const source: Source = this.clip ? { kind: 'clip', path: this.clip } : { kind: 'camera' };
         void this.sensor.start(key, source);
