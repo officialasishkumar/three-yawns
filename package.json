@@ -1,0 +1,28 @@
+{
+  "name": "three-yawns",
+  "version": "0.1.0",
+  "private": true,
+  "description": "After your third yawn of the night, your laptop dims and shows the bedtime list you wrote.",
+  "author": "Asish Kumar",
+  "license": "MIT",
+  "main": "dist/main/main.js",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "start": "npm run build && electron .",
+    "dev": "node scripts/build.mjs --watch",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "dependencies": {
+    "@smartspectra/node-sdk": "^3.5.0",
+    "preact": "^10.29.8"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.5",
+    "electron": "^43.8.1",
+    "electron-builder": "^26.18.0",
+    "esbuild": "^0.25.12",
+    "typescript": "^5.9.3",
+    "vitest": "^3.2.7"
+  }
+}

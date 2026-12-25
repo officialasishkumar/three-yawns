@@ -1,0 +1,376 @@
+/**
+ * Reads yawns from a stream of face frames.
+ *
+ * The SDK has no "yawn" output. A yawn is recognised here by its shape:
+ *
+ *   1. the mouth opens tall and narrow (not wide like a laugh),
+ *   2. it stays open for well over a second in one slow movement (speech and chewing wobble),
+ *   3. and a second sign agrees: the eyes narrow, or the chest takes one deep breath.
+ *
+ * When neither second sign can be measured the mouth has to stay open for longer.
+ * Every candidate that is not counted is reported with the reason, so the app can show
+ * what it refused to count and a person can check it against what they really did.
+ */
+import type { FaceFeatures } from './landmarks';
+import { BreathTracker, type Vote } from './breath';
+
+export interface DetectorConfig {
+  /** The mouth counts as wide open above this gape. */
+  openGape: number;
+  /** The candidate ends once gape falls back under this. */
+  closeGape: number;
+  /** The widest point has to reach at least this gape. */
+  peakGape: number;
+  /** Tall and narrow: gape over mouth width at the widest point. */
+  minMar: number;
+  /** How long the mouth has to stay wide open, in milliseconds. */
+  minHoldMs: number;
+  /** Open for longer than this is something else (a held note, a dentist). */
+  maxHoldMs: number;
+  /** A yawn is one slow movement: at most this many changes of direction a second. */
+  maxWobblePerSec: number;
+  /** A change of direction only counts if the gape moved back by this much. */
+  wobbleStep: number;
+  /** Eyes count as narrowed under this share of their resting openness. */
+  eyeNarrowRatio: number;
+  /** A breath counts as deep above this multiple of the usual swing. */
+  deepBreathRatio: number;
+  /** With no second sign measurable, the hold has to be this many times longer. */
+  unmeasuredHoldFactor: number;
+  /** With second signs measured and both saying no, this many times longer. */
+  unsupportedHoldFactor: number;
+  /** After a counted yawn, ignore the mouth for this long. */
+  refractoryMs: number;
+  /** Head turned further than this: do not start a candidate. */
+  maxYaw: number;
+  /** A candidate survives a gap in frames up to this long. */
+  maxGapMs: number;
+}
+
+export const DEFAULT_CONFIG: DetectorConfig = {
+  openGape: 0.28,
+  closeGape: 0.15,
+  peakGape: 0.4,
+  minMar: 0.5,
+  minHoldMs: 1300,
+  maxHoldMs: 12_000,
+  maxWobblePerSec: 1.5,
+  wobbleStep: 0.05,
+  eyeNarrowRatio: 0.82,
+  deepBreathRatio: 1.5,
+  unmeasuredHoldFactor: 1.5,
+  unsupportedHoldFactor: 2,
+  refractoryMs: 2500,
+  maxYaw: 0.6,
+  maxGapMs: 700,
+};
+
+export type RejectReason =
+  | 'too-short' // mouth did not stay open long enough: a word, a bite
+  | 'too-shallow' // never opened far enough
+  | 'too-wide' // wide and shallow: a laugh or a grin
+  | 'wobbly' // kept moving: speech, chewing, singing
+  | 'no-second-sign' // eyes stayed open and the breath stayed ordinary
+  | 'too-long' // open for longer than any yawn
+  | 'lost'; // the face left the frame mid-way
+
+export interface YawnEvent {
+  kind: 'yawn';
+  /** When it was counted (while the mouth was still open). */
+  t: number;
+  startT: number;
+  peakGape: number;
+  holdMs: number;
+  votes: { eyes: Vote; breath: Vote };
+  /** Eye openness during the yawn over resting openness, when known. */
+  eyeRatio: number | null;
+  /** Breath swing during the yawn over the usual swing, when known. */
+  breathRatio: number | null;
+}
+
+export interface RejectEvent {
+  kind: 'rejected';
+  t: number;
+  startT: number;
+  reason: RejectReason;
+  peakGape: number;
+  holdMs: number;
+}
+
+/** The mouth has closed again after a counted yawn: `totalMs` is the full length of that yawn. */
+export interface ClosedEvent {
+  kind: 'closed';
+  t: number;
+  startT: number;
+  totalMs: number;
+  peakGape: number;
+}
+
+export type DetectorEvent = YawnEvent | RejectEvent | ClosedEvent;
+
+interface Candidate {
+  startT: number;
+  lastT: number;
+  holdMs: number;
+  peak: number;
+  marAtPeak: number;
+  reversals: number;
+  dir: 1 | -1;
+  extreme: number;
+  eyes: number[];
+  belowSince: number | null;
+  counted: boolean;
+  dead: RejectReason | null;
+}
+
+const SMOOTH_MS = 120;
+const REST_KEEP = 240;
+const REST_EVERY_MS = 200;
+const REST_MIN = 25;
+const CLOSE_CONFIRM_MS = 180;
+
+function median(values: number[]): number {
+  const s = [...values].sort((a, b) => a - b);
+  return s[Math.floor(s.length / 2)]!;
+}
+
+export class YawnDetector {
+  readonly config: DetectorConfig;
+  readonly breath = new BreathTracker();
+
+  private gape = 0;
+  private mar = 0;
+  private lastT: number | null = null;
+  private cand: Candidate | null = null;
+  private quietUntil = -Infinity;
+  private rest: number[] = [];
+  private restLastT = -Infinity;
+
+  constructor(config: Partial<DetectorConfig> = {}) {
+    this.config = { ...DEFAULT_CONFIG, ...config };
+  }
+
+  /** How open the mouth is right now, 0 to 1 against the peak a yawn must reach. For drawing only. */
+  get openness(): number {
+    return Math.max(0, Math.min(1, this.gape / this.config.peakGape));
+  }
+
+  /** True while a mouth-open candidate is being followed. */
+  get following(): boolean {
+    return this.cand !== null && !this.cand.dead;
+  }
+
+  /** Resting eye openness learned from frames with the mouth shut, or null until enough are seen. */
+  get restingEye(): number | null {
+    return this.rest.length >= REST_MIN ? median(this.rest) : null;
+  }
+
+  pushBreath(t: number, v: number): void {
+    this.breath.push(t, v);
+  }
+
+  /** Feed one frame. Pass null when no face was found. Returns what happened, usually nothing. */
+  push(f: FaceFeatures | null, t = f?.t ?? 0): DetectorEvent[] {
+    const out: DetectorEvent[] = [];
+    const c = this.config;
+
+    if (f === null) {
+      const cand = this.cand;
+      if (cand && t - cand.lastT > c.maxGapMs) this.finish(cand, t, out, 'lost');
+      this.lastT = null;
+      return out;
+    }
+
+    const dt = this.lastT === null ? 0 : Math.max(0, f.t - this.lastT);
+    this.lastT = f.t;
+    // A long gap means the smoothed value is stale: start again from this frame.
+    const a = dt === 0 || dt > c.maxGapMs ? 1 : 1 - Math.exp(-dt / SMOOTH_MS);
+    this.gape += (f.gape - this.gape) * a;
+    this.mar += (f.mar - this.mar) * a;
+
+    const facing = Math.abs(f.yaw) <= c.maxYaw;
+
+    // Learn resting eye openness while the mouth is shut and the head is facing the camera.
+    if (this.gape < c.closeGape * 0.6 && facing && f.t - this.restLastT >= REST_EVERY_MS) {
+      this.rest.push(f.eye);
+      if (this.rest.length > REST_KEEP) this.rest.shift();
+      this.restLastT = f.t;
+    }
+
+    let cand = this.cand;
+    if (cand && f.t - cand.lastT > c.maxGapMs) {
+      this.finish(cand, f.t, out, 'lost');
+      cand = null;
+    }
+
+    if (!cand) {
+      if (this.gape >= c.openGape && facing && f.t >= this.quietUntil) {
+        this.cand = cand = {
+          startT: f.t,
+          lastT: f.t,
+          holdMs: 0,
+          peak: this.gape,
+          marAtPeak: this.mar,
+          reversals: 0,
+          dir: 1,
+          extreme: this.gape,
+          eyes: [f.eye],
+          belowSince: null,
+          counted: false,
+          dead: null,
+        };
+      }
+      return out;
+    }
+
+    cand.lastT = f.t;
+    const g = this.gape;
+
+    if (g >= c.openGape) {
+      cand.holdMs += dt;
+      cand.eyes.push(f.eye);
+    }
+    if (g > cand.peak) {
+      cand.peak = g;
+      cand.marAtPeak = this.mar;
+    }
+
+    // Count changes of direction, ignoring ripples smaller than wobbleStep.
+    if (cand.dir === 1) {
+      if (g > cand.extreme) cand.extreme = g;
+      else if (cand.extreme - g >= c.wobbleStep) {
+        cand.dir = -1;
+        cand.extreme = g;
+        cand.reversals++;
+      }
+    } else {
+      if (g < cand.extreme) cand.extreme = g;
+      else if (g - cand.extreme >= c.wobbleStep) {
+        cand.dir = 1;
+        cand.extreme = g;
+        cand.reversals++;
+      }
+    }
+
+    // Closed again?
+    if (g < c.closeGape) {
+      cand.belowSince ??= f.t;
+      if (f.t - cand.belowSince >= CLOSE_CONFIRM_MS) {
+        this.finish(cand, f.t, out, null);
+        return out;
+      }
+    } else {
+      cand.belowSince = null;
+    }
+
+    if (cand.counted || cand.dead) return out;
+
+    if (cand.holdMs > c.maxHoldMs) {
+      cand.dead = 'too-long';
+      return out;
+    }
+
+    const verdict = this.judge(cand, f.t);
+    if (verdict) {
+      cand.counted = true;
+      out.push(verdict);
+    }
+    return out;
+  }
+
+  /** Forget everything learned and followed (new session, new person). */
+  reset(): void {
+    this.cand = null;
+    this.lastT = null;
+    this.gape = 0;
+    this.mar = 0;
+    this.quietUntil = -Infinity;
+    this.rest = [];
+    this.restLastT = -Infinity;
+    this.breath.clear();
+  }
+
+  private wobbleRate(cand: Candidate, now: number): number {
+    const seconds = Math.max(0.5, (now - cand.startT) / 1000);
+    // One change of direction is the yawn itself: opening, then closing.
+    return Math.max(0, cand.reversals - 1) / seconds;
+  }
+
+  private eyeVote(cand: Candidate): { vote: Vote; ratio: number | null } {
+    const rest = this.restingEye;
+    if (rest === null || rest <= 0 || cand.eyes.length < 5) return { vote: 'unknown', ratio: null };
+    const ratio = median(cand.eyes) / rest;
+    return { vote: ratio <= this.config.eyeNarrowRatio ? 'yes' : 'no', ratio };
+  }
+
+  private judge(cand: Candidate, now: number): YawnEvent | null {
+    const c = this.config;
+    if (cand.holdMs < c.minHoldMs) return null;
+    if (cand.peak < c.peakGape) return null;
+    if (cand.marAtPeak < c.minMar) return null;
+    if (this.wobbleRate(cand, now) > c.maxWobblePerSec) return null;
+
+    const eyes = this.eyeVote(cand);
+    const breath = this.breath.deepBreath(cand.startT - 2500, now, c.deepBreathRatio);
+    const yes = (eyes.vote === 'yes' ? 1 : 0) + (breath.vote === 'yes' ? 1 : 0);
+    const measured = (eyes.vote !== 'unknown' ? 1 : 0) + (breath.vote !== 'unknown' ? 1 : 0);
+
+    let needed = c.minHoldMs;
+    if (yes === 0) needed *= measured === 0 ? c.unmeasuredHoldFactor : c.unsupportedHoldFactor;
+    if (cand.holdMs < needed) return null;
+
+    return {
+      kind: 'yawn',
+      t: now,
+      startT: cand.startT,
+      peakGape: cand.peak,
+      holdMs: cand.holdMs,
+      votes: { eyes: eyes.vote, breath: breath.vote },
+      eyeRatio: eyes.ratio,
+      breathRatio: breath.ratio,
+    };
+  }
+
+  private whyNot(cand: Candidate, now: number): RejectReason {
+    const c = this.config;
+    if (cand.dead) return cand.dead;
+    if (cand.peak < c.peakGape) return 'too-shallow';
+    if (cand.holdMs < c.minHoldMs) return 'too-short';
+    if (cand.marAtPeak < c.minMar) return 'too-wide';
+    if (this.wobbleRate(cand, now) > c.maxWobblePerSec) return 'wobbly';
+    return 'no-second-sign';
+  }
+
+  private finish(cand: Candidate, t: number, out: DetectorEvent[], forced: RejectReason | null): void {
+    this.cand = null;
+    if (cand.counted) {
+      this.quietUntil = t + this.config.refractoryMs;
+      out.push({ kind: 'closed', t, startT: cand.startT, totalMs: cand.lastT - cand.startT, peakGape: cand.peak });
+      return;
+    }
+    out.push({
+      kind: 'rejected',
+      t,
+      startT: cand.startT,
+      reason: forced ?? this.whyNot(cand, t),
+      peakGape: cand.peak,
+      holdMs: cand.holdMs,
+    });
+  }
+}
+
+/**
+ * Fit the detector to one person from the yawns seen in the set-up test.
+ * Uses the smallest of their yawns so that a modest one still counts, inside safe bounds.
+ */
+export function personalise(peaks: number[], holdsMs: number[]): Partial<DetectorConfig> {
+  if (peaks.length === 0) return {};
+  const smallest = Math.min(...peaks);
+  const peakGape = Math.min(0.5, Math.max(0.3, smallest * 0.75));
+  const openGape = Math.min(peakGape - 0.06, Math.max(0.2, peakGape * 0.7));
+  const out: Partial<DetectorConfig> = { peakGape, openGape, closeGape: openGape * 0.55 };
+  if (holdsMs.length > 0) {
+    out.minHoldMs = Math.min(1600, Math.max(1000, Math.min(...holdsMs) * 0.6));
+  }
+  return out;
+}
