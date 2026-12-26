@@ -94,6 +94,13 @@ function App() {
     return () => clearTimeout(id);
   }, [night]);
 
+  // Once the list has unrolled, the keyboard is on its first line: Tab and Space do the rest.
+  useEffect(() => {
+    if (!bedtime || !PRIMARY) return;
+    const id = setTimeout(() => document.querySelector<HTMLButtonElement>('.tick:not(.is-done)')?.focus({ preventScroll: true }), FAST ? 0 : 3900);
+    return () => clearTimeout(id);
+  }, [bedtime]);
+
   useEffect(() => {
     if (!done) {
       setCanLeave(false);

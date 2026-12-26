@@ -93,6 +93,7 @@ Pulse, breathing rate and HRV are never requested.
 - A scream held for two seconds with the mouth wide open counts as a yawn.
 - The SDK needs light on your face and reads one face at a time. When it cannot see you, a paper cloud covers the moon and says why.
 - The SDK key is checked online, so the app needs a connection when the camera starts.
+- The whole evening has been run on macOS. The Windows and Linux installers are built by CI and start there with the SDK loaded, but their see-through windows have not been checked by eye on those systems.
 - A one-hour window every night can use up to 30 camera hours a month; it uses less when you go to bed. Check your Presage plan's allowance.
 
 ## Build from source
