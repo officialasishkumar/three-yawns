@@ -175,7 +175,9 @@ class Controller {
         }
         const t = this.tonight();
         console.log(`[script] ${arg}: phase ${t.phase}, stage ${t.stage}, sensor ${this.sensor.state.status}/${this.sensor.state.trouble}, windows ${named.filter(([, w]) => w && !w.isDestroyed()).map(([n]) => n).join(',')}`);
-      } else if (verb === 'quit') this.quit();
+      } else if (verb === 'sleep') this.sleep();
+      else if (verb === 'wake') this.wake();
+      else if (verb === 'quit') this.quit();
     }
   }
 
