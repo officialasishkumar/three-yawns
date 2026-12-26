@@ -91,6 +91,8 @@ class Controller {
   private asleep = false;
   /** macOS refused the camera for this app. */
   private cameraBlocked = false;
+  /** What the last decision was: should the camera be on. */
+  private cameraWanted = false;
   private tray: Tray | null = null;
   private lastLiveAt = 0;
   private lastFaceWallAt = 0;
@@ -302,13 +304,15 @@ class Controller {
     const testing = this.test !== null && this.test.step !== 'done';
     const watching = !testing && !this.asleep && s.ready && !!span && !!this.night && !this.paused && phase !== 'done';
 
-    if ((testing || watching) && key) {
+    this.cameraWanted = (testing || watching) && !!key;
+    if (this.cameraWanted && key) {
       void this.ensureCamera().then((ok) => {
         if (this.cameraBlocked !== !ok) {
           this.cameraBlocked = !ok;
           this.broadcast();
         }
-        if (!ok) return;
+        // The answer can arrive after the evening was stopped: then the camera stays off.
+        if (!ok || !this.cameraWanted) return;
         const source: Source = this.clip ? { kind: 'clip', path: this.clip } : { kind: 'camera' };
         void this.sensor.start(key, source);
       });
@@ -559,6 +563,8 @@ class Controller {
         else this.previewBy.delete(from);
         break;
       case 'start-now': {
+        // Starting again after tonight's list was done begins a fresh evening.
+        if (this.evening.snapshot(now).phase === 'done') this.closeNight(now);
         const length = windowMinutes(this.store.settings.window) * 60_000;
         const d = new Date(now);
         const id = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;

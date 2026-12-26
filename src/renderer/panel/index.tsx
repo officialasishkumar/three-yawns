@@ -220,6 +220,8 @@ function Home(props: { state: AppState; live: LiveRef; swing: number; go: (r: Ro
     if (tr === 'no-key' || tr === 'bad-key') action = <KeySlip />;
   } else if (t.phase === 'done') {
     head = 'Goodnight.';
+    note = 'the camera is off';
+    action = <Quiet onClick={() => void api.act({ type: 'start-now' })}>start a new evening</Quiet>;
   } else if (evening && t.paused) {
     head = 'Stopped for tonight.';
     note = 'the camera is off';
