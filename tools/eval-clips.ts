@@ -4,7 +4,7 @@
  *
  *   node tools/run.mjs eval-clips <landmarks-dir> <manifest.json> [--fps=10] [--verbose] [--set key=value ...]
  */
-import { readFileSync, readdirSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { faceFeatures, LANDMARK_COUNT, type FaceFeatures } from '../src/core/landmarks';
 import { DEFAULT_CONFIG, YawnDetector, type DetectorConfig, type DetectorEvent } from '../src/core/yawn-detector';
@@ -78,7 +78,25 @@ for (const clip of manifest.clips) {
   const det = new YawnDetector(config);
   const events: DetectorEvent[] = [];
   const fr = frames(file);
-  for (const { t, f } of fr) events.push(...det.push(f, t));
+  // Files made through the SDK also carry its breathing waveform and its blink and talking flags.
+  const side = <T>(ext: string): T[] => {
+    const path = join(dir, file.replace('.jsonl', ext));
+    return existsSync(path) ? readFileSync(path, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l) as T) : [];
+  };
+  const breath = side<{ t: number; v: number }>('.breath.jsonl');
+  const flagRows = side<{ t: number; blinking?: boolean; talking?: boolean }>('.flags.jsonl');
+  let bi = 0;
+  let fi = 0;
+  const flags = { blinking: false, talking: false };
+  for (const { t, f } of fr) {
+    while (bi < breath.length && breath[bi]!.t <= t) det.pushBreath(breath[bi]!.t, breath[bi++]!.v);
+    while (fi < flagRows.length && flagRows[fi]!.t <= t) {
+      const r = flagRows[fi++]!;
+      if (r.blinking !== undefined) flags.blinking = r.blinking;
+      if (r.talking !== undefined) flags.talking = r.talking;
+    }
+    events.push(...det.push(f, t, flags));
+  }
   const yawns = events.filter((e) => e.kind === 'yawn');
   const labels = clip.events ?? [];
   const used = new Set<number>();
@@ -106,7 +124,7 @@ for (const clip of manifest.clips) {
   yawns.forEach((y, i) => {
     if (used.has(i)) return;
     fp++;
-    fpList.push(`${clip.file} @${(y.t / 1000).toFixed(1)}s peak ${y.kind === 'yawn' ? y.peakGape.toFixed(2) : ''} hold ${y.kind === 'yawn' ? Math.round(y.holdMs) : ''}ms eyes ${y.kind === 'yawn' ? y.votes.eyes : ''}`);
+    fpList.push(`${clip.file} @${(y.t / 1000).toFixed(1)}s peak ${y.kind === 'yawn' ? y.peakGape.toFixed(2) : ''} hold ${y.kind === 'yawn' ? Math.round(y.holdMs) : ''}ms eyes ${y.kind === 'yawn' ? y.votes.eyes : ''} breath ${y.kind === 'yawn' ? y.votes.breath : ''}`);
   });
   for (const e of events) if (e.kind === 'rejected') reasons[e.reason] = (reasons[e.reason] ?? 0) + 1;
   const labelled = labels.reduce((s, l) => s + (l.end_s - l.start_s), 0);
