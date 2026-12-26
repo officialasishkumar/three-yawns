@@ -29,7 +29,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: macos-14
+          - os: macos-latest
             script: dist:mac
             app: 'release/mac-arm64/Three Yawns.app/Contents/MacOS/Three Yawns'
           - os: windows-latest
