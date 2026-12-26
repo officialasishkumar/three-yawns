@@ -34,6 +34,31 @@
   color: var(--moon);
   opacity: 0.8;
 }
+.signals {
+  position: relative;
+  height: 56px;
+  margin-top: 6px;
+}
+.signals canvas {
+  display: block;
+}
+.signals .tag {
+  position: absolute;
+  left: 0;
+  padding: 1px 5px 1px 4px;
+  font-size: 13px;
+  line-height: 1;
+  background: var(--paper);
+  border-radius: 0 6px 6px 0;
+}
+.signals .mouth {
+  top: 2px;
+  color: #a85c47;
+}
+.signals .breath {
+  top: 35px;
+  color: var(--night-3);
+}
 .foot {
   display: flex;
   justify-content: space-between;

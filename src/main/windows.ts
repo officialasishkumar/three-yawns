@@ -174,7 +174,7 @@ export class Windows {
       x: area.x + 36,
       y: area.y + 36,
       width: 440,
-      height: 372,
+      height: 434,
       frame: false,
       transparent: true,
       resizable: false,

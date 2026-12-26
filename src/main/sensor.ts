@@ -5,6 +5,11 @@
  * talking flag and the chest breathing waveform. Pulse, breathing rate and HRV are never
  * requested, and SDK telemetry is switched off.
  *
+ * While the chest waveform is requested, the SDK reports no face landmarks unless the chest
+ * is in the picture too. Yawns matter more than breathing here, so each session starts by
+ * asking for both, and if the chest keeps the landmarks away it starts again asking for the
+ * face alone. `state.breath` says which of the two is running.
+ *
  * The camera is opened by the SDK itself in this process. No frame is written anywhere;
  * a small preview is passed to a window only while that window asks for it.
  */
@@ -29,7 +34,12 @@ export interface SensorEvents {
 const NO_FACE_AFTER_MS = 700;
 const PREVIEW_EVERY_MS = 70;
 const PREVIEW_WIDTH = 480;
+/** No chest sample for this long: breathing is not being measured right now. */
+const BREATH_STALE_MS = 2500;
 const RETRY_MS = [4000, 15_000, 60_000];
+/** Chest out of the picture for this long in all: stop asking for breathing this session. */
+const CHEST_GIVE_UP_MS = 4000;
+const HINT_CHEST = 7;
 
 // Numeric codes from the SDK (stable across versions, see its API reference).
 const STATUS_IDLE = 1;
@@ -45,7 +55,7 @@ const HINTS: Record<number, Hint> = {
   4: 'too-far',
   5: 'too-dark',
   6: 'too-bright',
-  7: null, // chest not visible: the yawn reading does not depend on it
+  7: 'tuning', // chest not in the picture: shown only for the moment before breathing is dropped
   10: 'tuning',
   11: 'slow',
   12: 'moving',
@@ -85,12 +95,19 @@ export class Sensor extends EventEmitter<SensorEvents> {
   private previewOn = false;
   private lastPreviewAt = 0;
   private lastFaceAt = 0;
+  /** The SDK's own clock at the last face frame, so that "no face" can be timed on the same clock. */
+  private lastFaceT = 0;
   private watchdog: NodeJS.Timeout | null = null;
   private retryTimer: NodeJS.Timeout | null = null;
   private retries = 0;
   private stopping: Promise<void> | null = null;
-  private current: SensorState = { status: 'off', hint: null, trouble: null, source: 'camera' };
+  private current: SensorState = { status: 'off', hint: null, trouble: null, source: 'camera', breath: false };
   private flags = { blinking: false, talking: false };
+  /** This session asks the SDK for the chest waveform as well as the face. */
+  private withBreath = true;
+  private chestBlockedMs = 0;
+  private lastHintAt = 0;
+  private lastBreathAt = 0;
 
   get state(): SensorState {
     return this.current;
@@ -118,7 +135,8 @@ export class Sensor extends EventEmitter<SensorEvents> {
       next.status === this.current.status &&
       next.hint === this.current.hint &&
       next.trouble === this.current.trouble &&
-      next.source === this.current.source
+      next.source === this.current.source &&
+      next.breath === this.current.breath
     ) {
       return;
     }
@@ -139,13 +157,19 @@ export class Sensor extends EventEmitter<SensorEvents> {
     this.apiKey = apiKey;
     this.source = source;
     this.retries = 0;
+    this.withBreath = true;
     await this.open();
   }
 
-  private async open(): Promise<void> {
+  private async open(switching = false): Promise<void> {
     if (this.stopping) await this.stopping;
     if (!this.wanted || this.sdk) return;
-    this.set({ status: 'starting', hint: null, trouble: null, source: this.source.kind });
+    this.chestBlockedMs = 0;
+    this.lastHintAt = 0;
+    this.lastBreathAt = 0;
+    // Changing what is asked for is not a fresh start: the windows keep saying "getting ready".
+    if (switching) this.set({ status: 'cant-see', hint: 'tuning', trouble: null, breath: false });
+    else this.set({ status: 'starting', hint: null, trouble: null, source: this.source.kind, breath: false });
 
     let mod: any;
     let decode: (buf: Uint8Array) => any;
@@ -160,18 +184,23 @@ export class Sensor extends EventEmitter<SensorEvents> {
 
     const sdk = new mod.SmartSpectraSDK({
       apiKey: this.apiKey,
-      requestedMetrics: [METRIC.FACE_LANDMARKS, METRIC.BLINKING, METRIC.TALKING, METRIC.CHEST_BREATHING],
+      requestedMetrics: this.withBreath
+        ? [METRIC.FACE_LANDMARKS, METRIC.BLINKING, METRIC.TALKING, METRIC.CHEST_BREATHING]
+        : [METRIC.FACE_LANDMARKS, METRIC.BLINKING, METRIC.TALKING],
       enableTelemetry: false,
     });
     this.sdk = sdk;
+    // This session has been running: only then does "idle" mean that a clip has finished.
+    let ran = false;
 
     sdk.on('processingStatus', (status: number) => {
       if (sdk !== this.sdk) return;
       if (status === STATUS_RUNNING) {
+        ran = true;
         this.retries = 0;
         this.lastFaceAt = Date.now();
         if (this.current.status === 'starting') this.set({ status: 'cant-see', hint: 'tuning', trouble: null });
-      } else if (status === STATUS_IDLE && this.source.kind === 'clip' && this.current.status !== 'starting') {
+      } else if (status === STATUS_IDLE && this.source.kind === 'clip' && ran) {
         this.emit('ended');
       } else if (status === STATUS_ERROR) {
         this.fail(this.current.trouble ?? 'failed', true);
@@ -180,6 +209,22 @@ export class Sensor extends EventEmitter<SensorEvents> {
 
     sdk.on('validationStatus', (code: number) => {
       if (sdk !== this.sdk) return;
+      const now = Date.now();
+      const dt = this.lastHintAt ? Math.min(500, now - this.lastHintAt) : 0;
+      this.lastHintAt = now;
+      if (this.withBreath) {
+        // Time with the chest out of the picture adds up; time in the picture pays it back slowly.
+        if (code === HINT_CHEST) this.chestBlockedMs += dt;
+        else if (code === 0) this.chestBlockedMs = Math.max(0, this.chestBlockedMs - dt * 0.1);
+        if (this.chestBlockedMs >= CHEST_GIVE_UP_MS) {
+          console.error('[sensor] the chest is not in the picture: carrying on with the face alone');
+          this.withBreath = false;
+          void this.close().then(() => {
+            if (this.wanted) void this.open(true);
+          });
+          return;
+        }
+      }
       const hint = HINTS[code] ?? null;
       if (this.current.status === 'watching' || this.current.status === 'cant-see') this.set({ hint });
     });
@@ -226,11 +271,14 @@ export class Sensor extends EventEmitter<SensorEvents> {
         const f = faceFeatures(flat, t);
         if (f) {
           this.lastFaceAt = Date.now();
+          this.lastFaceT = t;
           if (this.current.status !== 'watching') this.set({ status: 'watching', trouble: null });
         }
         this.emit('face', f, t);
       }
       for (const s of m.breathing?.upperTrace ?? []) {
+        this.lastBreathAt = Date.now();
+        if (!this.current.breath) this.set({ breath: true });
         this.emit('breath', toMs(s.timestamp), Number(s.value));
       }
     });
@@ -259,17 +307,21 @@ export class Sensor extends EventEmitter<SensorEvents> {
     }
 
     this.watchdog = setInterval(() => {
-      if (this.current.status === 'watching' && Date.now() - this.lastFaceAt > NO_FACE_AFTER_MS) {
+      const gone = Date.now() - this.lastFaceAt;
+      if (this.current.status === 'watching' && gone > NO_FACE_AFTER_MS) {
         this.set({ status: 'cant-see', hint: this.current.hint ?? 'no-face' });
-        this.emit('face', null, Date.now());
       }
+      // While there is no face, say so four times a second, timed on the SDK's clock: the
+      // detector decides when a gap is too long, and the night's "could not see you" adds up.
+      if (this.current.status === 'cant-see') this.emit('face', null, this.lastFaceT + gone);
+      if (this.current.breath && Date.now() - this.lastBreathAt > BREATH_STALE_MS) this.set({ breath: false });
     }, 250);
   }
 
   private fail(trouble: Trouble, retryable: boolean): void {
     void this.close().then(() => {
       if (!this.wanted) return;
-      this.set({ status: 'error', hint: null, trouble });
+      this.set({ status: 'error', hint: null, trouble, breath: false });
       // A wrong key or an empty balance will not fix itself: wait to be started again.
       if (!retryable || trouble === 'bad-key' || trouble === 'no-credit') return;
       const wait = RETRY_MS[Math.min(this.retries, RETRY_MS.length - 1)]!;
@@ -309,7 +361,7 @@ export class Sensor extends EventEmitter<SensorEvents> {
   async stop(): Promise<void> {
     this.wanted = false;
     await this.close();
-    this.set({ status: 'off', hint: null, trouble: null });
+    this.set({ status: 'off', hint: null, trouble: null, breath: false });
   }
 }
 

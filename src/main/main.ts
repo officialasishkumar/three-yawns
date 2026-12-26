@@ -93,6 +93,7 @@ class Controller {
   private cameraBlocked = false;
   /** What the last decision was: should the camera be on. */
   private cameraWanted = false;
+  private quitting = false;
   private tray: Tray | null = null;
   private lastLiveAt = 0;
   private lastFaceWallAt = 0;
@@ -268,6 +269,7 @@ class Controller {
   // ----- deciding whether the camera is on -------------------------------------------------
 
   private reconcile(): void {
+    if (this.quitting) return;
     const now = Date.now();
     const s = this.store.settings;
     const span = this.span(now);
@@ -407,7 +409,8 @@ class Controller {
       const rest = this.detector.restingEye;
       const live: Live = {
         open: f ? this.detector.openness : 0,
-        breath: this.breathNow,
+        // Still when the chest is not being measured: the glow never invents a breath.
+        breath: this.sensor.state.breath ? this.breathNow : 0,
         eyes: f && rest ? Math.min(1.2, f.eye / rest) : 1,
         seen: f !== null,
         following: this.detector.following,
@@ -726,9 +729,12 @@ class Controller {
   }
 
   private quit(): void {
+    this.quitting = true;
     this.persistNight();
     this.store.flush();
-    void this.sensor.stop().finally(() => app.exit(0));
+    // The camera is released first; if the SDK does not answer, the app still goes.
+    const giveUp = new Promise<void>((resolve) => setTimeout(resolve, 3000));
+    void Promise.race([this.sensor.stop(), giveUp]).finally(() => app.exit(0));
   }
 
   showPanel(): void {

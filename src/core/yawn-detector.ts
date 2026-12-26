@@ -43,7 +43,10 @@ export interface DetectorConfig {
   refractoryMs: number;
   /** Head turned further than this: do not start a candidate. */
   maxYaw: number;
-  /** A candidate survives a gap in frames up to this long. */
+  /**
+   * A candidate survives a gap in frames up to this long. The SDK stops reporting the face
+   * for a moment when the head tips up or down in the picture, which a yawn often does.
+   */
   maxGapMs: number;
   /**
    * The mouth has to read as shut for this long before the opening is over. The SDK's
@@ -75,7 +78,7 @@ export const DEFAULT_CONFIG: DetectorConfig = {
   unsupportedHoldFactor: 2.2,
   refractoryMs: 2500,
   maxYaw: 1.0,
-  maxGapMs: 700,
+  maxGapMs: 1500,
   closeConfirmMs: 800,
 };
 
@@ -148,6 +151,10 @@ const SMOOTH_MS = 120;
 const REST_KEEP = 240;
 const REST_EVERY_MS = 200;
 const REST_MIN = 25;
+/** Longest step between two frames that still counts as watching continuously. */
+const MAX_FRAME_MS = 250;
+/** Eye openness is only trusted with the head this close to facing the camera: a turn squashes it. */
+const EYE_MAX_YAW = 0.6;
 
 function median(values: number[]): number {
   const s = [...values].sort((a, b) => a - b);
@@ -209,9 +216,10 @@ export class YawnDetector {
     this.mar += (f.mar - this.mar) * a;
 
     const facing = Math.abs(f.yaw) <= c.maxYaw;
+    const eyesReadable = !flags.blinking && Math.abs(f.yaw) <= EYE_MAX_YAW;
 
     // Learn resting eye openness while the mouth is shut and the head is facing the camera.
-    if (this.gape < c.closeGape * 0.6 && facing && !flags.blinking && f.t - this.restLastT >= REST_EVERY_MS) {
+    if (this.gape < c.closeGape * 0.6 && eyesReadable && f.t - this.restLastT >= REST_EVERY_MS) {
       this.rest.push(f.eye);
       if (this.rest.length > REST_KEEP) this.rest.shift();
       this.restLastT = f.t;
@@ -235,7 +243,7 @@ export class YawnDetector {
           reversals: 0,
           dir: 1,
           extreme: this.gape,
-          eyes: flags.blinking ? [] : [f.eye],
+          eyes: eyesReadable ? [f.eye] : [],
           belowSince: null,
           counted: false,
           dead: null,
@@ -248,8 +256,9 @@ export class YawnDetector {
     const g = this.gape;
 
     if (g >= c.openGape) {
-      cand.holdMs += dt;
-      if (!flags.blinking) cand.eyes.push(f.eye);
+      // Time the face was not reported does not count as time with the mouth open.
+      cand.holdMs += Math.min(dt, MAX_FRAME_MS);
+      if (eyesReadable) cand.eyes.push(f.eye);
       cand.marSum += this.mar;
       cand.marN++;
     }

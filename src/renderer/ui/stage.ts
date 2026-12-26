@@ -41,7 +41,7 @@ function base(): AppState {
   return {
     settings: { ...DEFAULT_SETTINGS, ready: true, list: ['moisturiser', 'magnesium', 'glass of water'], fittedAt: now - 86_400_000 },
     hasKey: true,
-    sensor: { status: 'watching', hint: null, trouble: null, source: 'camera' },
+    sensor: { status: 'watching', hint: null, trouble: null, source: 'camera', breath: true },
     tonight: {
       phase: 'watching',
       stage: 0,

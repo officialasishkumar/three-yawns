@@ -103,6 +103,8 @@ export interface SensorState {
   trouble: Trouble;
   /** 'camera' or 'clip' (a recorded video played through the SDK; always labelled on screen). */
   source: 'camera' | 'clip';
+  /** The chest breathing waveform is arriving. False when the chest is out of the picture. */
+  breath: boolean;
 }
 
 /** Sent to the moon many times a second while the camera is on. Never stored. */

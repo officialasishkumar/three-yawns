@@ -134,6 +134,14 @@ for (const clip of manifest.clips) {
       `${clip.file.padEnd(48)} labels ${labels.length} counted ${yawns.length} ` +
         events.filter((e) => e.kind === 'rejected').map((e) => (e.kind === 'rejected' ? e.reason : '')).join(','),
     );
+    for (const y of yawns) {
+      if (y.kind !== 'yawn') continue;
+      console.log(
+        `    counted @${(y.t / 1000).toFixed(1)}s after ${Math.round(y.holdMs)} ms open, peak ${y.peakGape.toFixed(2)}, ` +
+          `eyes ${y.votes.eyes}${y.eyeRatio === null ? '' : ` (${y.eyeRatio.toFixed(2)} of resting)`}, ` +
+          `breath ${y.votes.breath}${y.breathRatio === null ? '' : ` (${y.breathRatio.toFixed(2)} of the usual swing)`}`,
+      );
+    }
   }
 }
 
