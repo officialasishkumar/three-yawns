@@ -179,13 +179,7 @@ function Setup(props: { state: AppState; live: LiveRef; swing: number }) {
         <Hanging length={step === 'list' || step === 'evening' ? 30 : 84} swing={swing}>
           {moon}
         </Hanging>
-        {testing && (
-          <div class="mirror-drop">
-            <Hanging length={130} sway={0.8} period={8.5}>
-              <Mirror width={112} />
-            </Hanging>
-          </div>
-        )}
+        {testing && <MirrorDrop />}
       </div>
       <h1 class="display">{head}</h1>
       {note && <p class="hand note">{note}</p>}
@@ -409,6 +403,28 @@ function Settings(props: { state: AppState }) {
   );
 }
 
+/**
+ * The camera picture is never shown unless asked for: a closed paper frame hangs beside the
+ * moon during the yawn test, and one press opens it (another closes it again).
+ */
+function MirrorDrop() {
+  const [open, setOpen] = useState(false);
+  return (
+    <div class="mirror-drop">
+      <Hanging length={130} sway={0.8} period={8.5}>
+        <button
+          class={`mirror-peek ${open ? 'is-open' : ''}`}
+          aria-pressed={open}
+          aria-label={open ? 'Hide the camera picture' : 'Show the camera picture'}
+          onClick={() => setOpen(!open)}
+        >
+          {open ? <Mirror width={112} /> : <span class="hand">show me</span>}
+        </button>
+      </Hanging>
+    </div>
+  );
+}
+
 // ----- the yawn test, reopened from settings ---------------------------------------------------
 
 function Retest(props: { state: AppState; live: LiveRef; swing: number }) {
@@ -441,13 +457,7 @@ function Retest(props: { state: AppState; live: LiveRef; swing: number }) {
         <Hanging length={84} swing={swing}>
           <Moon lit={test.step === 'done' ? 3 : test.yawns} needed={3} size={150} live={live} yawnsAlone={test.step === 'yawn'} />
         </Hanging>
-        {test.step !== 'done' && !tr && (
-          <div class="mirror-drop">
-            <Hanging length={130} sway={0.8} period={8.5}>
-              <Mirror width={112} />
-            </Hanging>
-          </div>
-        )}
+        {test.step !== 'done' && !tr && <MirrorDrop />}
       </div>
       <h1 class="display">{head}</h1>
       <p class="hand note">{note}</p>

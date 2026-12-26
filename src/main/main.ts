@@ -94,6 +94,8 @@ class Controller {
   /** What the last decision was: should the camera be on. */
   private cameraWanted = false;
   private quitting = false;
+  /** Developing only: counts for the log, reset every few seconds. */
+  private stat = { faces: 0, noFace: 0, breath: 0, previews: 0, at: Date.now() };
   private tray: Tray | null = null;
   private lastLiveAt = 0;
   private lastFaceWallAt = 0;
@@ -125,6 +127,7 @@ class Controller {
     this.sensor.on('breath', (t, v) => this.onBreath(t, v));
     this.sensor.on('flags', (flags) => (this.flags = flags));
     this.sensor.on('preview', (frame) => {
+      this.stat.previews++;
       for (const w of this.windows.all()) {
         if (this.previewBy.has(w.webContents.id)) w.webContents.send(CHANNEL.preview, frame);
       }
@@ -268,9 +271,35 @@ class Controller {
 
   // ----- deciding whether the camera is on -------------------------------------------------
 
+  /** Developing only: how many frames arrived and how busy the app is, for THREE_YAWNS_LOG. */
+  private logStats(now: number): void {
+    const seconds = (now - this.stat.at) / 1000;
+    if (seconds < 4 || !this.sensor.running) {
+      if (!this.sensor.running) this.stat = { faces: 0, noFace: 0, breath: 0, previews: 0, at: now };
+      return;
+    }
+    const metrics = app.getAppMetrics();
+    const per = (n: number) => Number((n / seconds).toFixed(1));
+    devLog({
+      event: 'stats',
+      facesPerSec: per(this.stat.faces),
+      noFacePerSec: per(this.stat.noFace),
+      breathPerSec: per(this.stat.breath),
+      previewsPerSec: per(this.stat.previews),
+      cpuMain: Math.round(metrics.find((m) => m.type === 'Browser')?.cpu.percentCPUUsage ?? 0),
+      cpuAll: Math.round(metrics.reduce((sum, m) => sum + m.cpu.percentCPUUsage, 0)),
+      memMb: Math.round(metrics.reduce((sum, m) => sum + m.memory.workingSetSize, 0) / 1024),
+      sensor: this.sensor.state.status,
+      hint: this.sensor.state.hint,
+      breath: this.sensor.state.breath,
+    });
+    this.stat = { faces: 0, noFace: 0, breath: 0, previews: 0, at: now };
+  }
+
   private reconcile(): void {
     if (this.quitting) return;
     const now = Date.now();
+    if (DEV && process.env.THREE_YAWNS_LOG) this.logStats(now);
     const s = this.store.settings;
     const span = this.span(now);
 
@@ -376,6 +405,7 @@ class Controller {
   // ----- frames from the camera ------------------------------------------------------------
 
   private onBreath(t: number, v: number): void {
+    this.stat.breath++;
     this.detector.pushBreath(t, v);
     // Scaled against its own recent swing, for drawing only.
     this.breathMean += (v - this.breathMean) * 0.01;
@@ -385,6 +415,8 @@ class Controller {
 
   private onFace(f: FaceFeatures | null, t: number): void {
     const now = Date.now();
+    if (f) this.stat.faces++;
+    else this.stat.noFace++;
     const dt = this.lastFaceWallAt ? Math.min(1000, now - this.lastFaceWallAt) : 0;
     this.lastFaceWallAt = now;
     if (this.night && !this.test) {
