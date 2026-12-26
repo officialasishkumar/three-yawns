@@ -31,6 +31,7 @@ import {
   type Live,
   type Night,
   type Settings,
+  TALK_MS,
   type Tonight,
   type YawnTest,
 } from '../shared/types';
@@ -39,7 +40,6 @@ import { Store } from './store';
 import { Windows } from './windows';
 
 const DEV = !app.isPackaged;
-const TALK_MS = 15_000;
 const TEST_YAWNS = 3;
 const LIVE_EVERY_MS = 33;
 

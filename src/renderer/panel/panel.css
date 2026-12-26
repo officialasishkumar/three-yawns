@@ -252,17 +252,38 @@
 .slip input::placeholder {
   color: rgba(42, 34, 51, 0.38);
 }
-.slip.read {
+.slip.count {
   position: relative;
-  max-width: 560px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
   margin-top: 22px;
-  padding: 18px 28px 20px;
-  font-size: 25px;
-  line-height: 1.35;
-  text-align: center;
+  padding: 14px 22px 18px;
   overflow: hidden;
 }
-.slip.read .drain {
+.slip.count .hand {
+  width: 40px;
+  height: 40px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  font-size: 26px;
+  line-height: 1;
+  color: rgba(42, 34, 51, 0.34);
+  transition:
+    color 200ms ease,
+    background 200ms ease,
+    transform 200ms ease;
+}
+.slip.count .is-said {
+  color: rgba(42, 34, 51, 0.7);
+}
+.slip.count .is-now {
+  color: var(--ink);
+  background: var(--amber);
+  transform: scale(1.18);
+}
+.slip.count .drain {
   position: absolute;
   left: 0;
   right: 0;

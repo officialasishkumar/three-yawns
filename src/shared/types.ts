@@ -21,6 +21,9 @@ export interface Settings {
   openAtLogin: boolean;
 }
 
+/** How long the talking step of the yawn test lasts: time to count to ten out loud. */
+export const TALK_MS = 12_000;
+
 export const DEFAULT_SETTINGS: Settings = {
   ready: false,
   list: [],

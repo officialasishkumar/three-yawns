@@ -9,7 +9,7 @@ import { Moon } from '../ui/Moon';
 import { Defs, Hanging, Hills, Stars, StarShape } from '../ui/Scene';
 import { setSound, sounds } from '../ui/sound';
 import { monthlyHours } from '../../core/window';
-import type { AppState, Live, Night } from '../../shared/types';
+import { TALK_MS, type AppState, type Live, type Night } from '../../shared/types';
 import { Mirror } from '../ui/Mirror';
 import { EveningArc, ListEditor, Switch } from './parts';
 import { HINT, nightLines, REFUSED, refusedCount, trouble, TROUBLE } from './words';
@@ -18,7 +18,24 @@ type Route = 'home' | 'mornings' | 'settings' | 'morning';
 type LiveRef = { current: Live };
 
 const KEY_URL = 'https://physiology.presagetech.com/auth/register';
-const READ_ALOUD = 'Tonight the hills are quiet, the owl is wide awake, and I am not sleepy at all. Not even a little.';
+/**
+ * The talking step of the yawn test: count to ten out loud. The numbers light up one by one,
+ * so there is nothing to read.
+ */
+function CountAloud(props: { leftMs: number }) {
+  const share = Math.max(0, Math.min(1, 1 - props.leftMs / TALK_MS));
+  const now = Math.min(10, Math.floor(share * 10) + 1);
+  return (
+    <div class="paper slip count" aria-label={`Count to ten out loud: ${now}`}>
+      {Array.from({ length: 10 }, (_, i) => (
+        <span key={i} class={`hand ${i + 1 === now ? 'is-now' : i + 1 < now ? 'is-said' : ''}`}>
+          {i + 1}
+        </span>
+      ))}
+      <span class="drain" style={{ transform: `scaleX(${props.leftMs / TALK_MS})` }} />
+    </div>
+  );
+}
 
 function Press(props: { onClick: () => void; children: ComponentChildren; disabled?: boolean }) {
   return (
@@ -92,13 +109,13 @@ function Setup(props: { state: AppState; live: LiveRef; swing: number }) {
     head = 'May I watch for yawns?';
     body = (
       <>
-        <p class="hand note">only in the evening, and no picture ever leaves this computer</p>
+        <p class="hand note">evenings only. no picture leaves this computer</p>
         <Press onClick={() => setStep(state.hasKey ? 'list' : 'key')}>Yes, watch</Press>
       </>
     );
   } else if (step === 'key') {
     head = 'One key from Presage.';
-    note = 'their SDK reads the camera, and it needs a key';
+    note = 'free, it lets me read the camera';
     body = <KeySlip onSaved={() => setStep('list')} />;
   } else if (step === 'list') {
     head = 'What do you do before bed?';
@@ -122,21 +139,18 @@ function Setup(props: { state: AppState; live: LiveRef; swing: number }) {
     moon = <Moon lit={2} needed={3} size={96} />;
   } else if (!test) {
     head = 'Let me learn your yawn.';
-    note = 'first you read one line out loud, then you yawn three times';
+    note = 'count to ten, then yawn three times';
     body = <Press onClick={() => void api.act({ type: 'test-start' })}>Start</Press>;
   } else if (tr) {
     head = TROUBLE[tr].head;
     note = TROUBLE[tr].note;
     body = tr === 'bad-key' || tr === 'no-key' ? <KeySlip onSaved={() => void api.act({ type: 'test-start' })} /> : null;
   } else if (test.step === 'talk') {
-    head = 'Read this out loud.';
+    head = 'Count to ten, out loud.';
     body = (
       <>
-        <div class="paper slip read">
-          <span class="hand">{READ_ALOUD}</span>
-          <span class="drain" style={{ transform: `scaleX(${test.talkLeftMs / 15000})` }} />
-        </div>
-        <p class="hand note">{state.sensor.status === 'cant-see' && state.sensor.hint ? HINT[state.sensor.hint] : 'I should not count any of this'}</p>
+        <CountAloud leftMs={test.talkLeftMs} />
+        <p class="hand note">{state.sensor.status === 'cant-see' && state.sensor.hint ? HINT[state.sensor.hint] : 'talking is not yawning'}</p>
       </>
     );
     moon = <Moon lit={0} needed={3} size={150} live={live} />;
@@ -161,8 +175,8 @@ function Setup(props: { state: AppState; live: LiveRef; swing: number }) {
     const seen = test.yawns === 1 ? 'one yawn' : `${test.yawns} yawns`;
     note =
       test.falseCounts === 0
-        ? `${seen} counted, and nothing while you talked`
-        : `${seen} counted, but ${test.falseCounts} while you talked: try the test again in better light`;
+        ? `${seen} counted, none while talking`
+        : `${seen} counted, ${test.falseCounts} while talking. try again in better light`;
     body = (
       <>
         <Press onClick={() => void api.act({ type: 'finish-setup' })}>Hang the moon</Press>
@@ -398,7 +412,7 @@ function Settings(props: { state: AppState }) {
           </>
         )}
       </div>
-      <p class="hand kept">I keep your list, your settings and the times of your yawns, here on this computer. No pictures.</p>
+      <p class="hand kept">kept on this computer: your list and your yawn times. no pictures</p>
     </section>
   );
 }
@@ -434,7 +448,7 @@ function Retest(props: { state: AppState; live: LiveRef; swing: number }) {
   const head = tr
     ? TROUBLE[tr].head
     : test.step === 'talk'
-      ? 'Read this out loud.'
+      ? 'Count to ten, out loud.'
       : test.step === 'yawn'
         ? ['Now three real yawns.', 'One. Two more.', 'Two. One more.'][Math.min(test.yawns, 2)]!
         : 'Got it.';
@@ -443,14 +457,14 @@ function Retest(props: { state: AppState; live: LiveRef; swing: number }) {
     : state.sensor.status === 'cant-see' && state.sensor.hint
       ? HINT[state.sensor.hint]
       : test.step === 'talk'
-        ? 'I should not count any of this'
+        ? 'talking is not yawning'
         : test.step === 'yawn'
           ? test.lastRefused
             ? REFUSED[test.lastRefused]
             : 'watch me, yawns are catching'
           : `${test.yawns === 1 ? 'one yawn' : `${test.yawns} yawns`} counted, ${
-              test.falseCounts === 0 ? 'and nothing' : `but ${test.falseCounts}`
-            } while you talked`;
+              test.falseCounts === 0 ? 'none' : test.falseCounts
+            } while talking`;
   return (
     <section class="screen setup step-test">
       <div class="top">
@@ -462,10 +476,7 @@ function Retest(props: { state: AppState; live: LiveRef; swing: number }) {
       <h1 class="display">{head}</h1>
       <p class="hand note">{note}</p>
       {test.step === 'talk' && !tr && (
-        <div class="paper slip read">
-          <span class="hand">{READ_ALOUD}</span>
-          <span class="drain" style={{ transform: `scaleX(${test.talkLeftMs / 15000})` }} />
-        </div>
+        <CountAloud leftMs={test.talkLeftMs} />
       )}
       {test.step === 'done' ? (
         <Press onClick={() => void api.act({ type: 'test-stop' })}>Done</Press>
@@ -569,7 +580,8 @@ function App() {
 
   if (!state) return null;
   const setup = !state.settings.ready;
-  const day = !setup && route === 'morning' && !!state.morning;
+  // Daylight belongs to the morning card alone: never to the yawn test, even if a card is waiting.
+  const day = !setup && !testing && route === 'morning' && !!state.morning;
   const asleep = state.tonight.phase === 'done' || (!state.tonight.span && !setup && !testing);
 
   let screen: ComponentChildren;
