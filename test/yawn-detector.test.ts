@@ -91,6 +91,22 @@ describe('YawnDetector', () => {
     expect(rejects(e).map((r) => r.kind === 'rejected' && r.reason)).toEqual(['too-short']);
   });
 
+  it('does not count a hard laugh held wide open: the mouth is stretched sideways', () => {
+    // Tall enough to pass as a yawn by height alone, eyes narrowed, held for seconds.
+    const det = settled();
+    const e = run(
+      det,
+      7,
+      (t) => {
+        const k = bump(t, 11_000, 500, 4000, 600);
+        return { gape: 0.02 + 0.42 * k, width: 0.55 + 0.2 * k, eye: 0.28 - 0.1 * k };
+      },
+      { from: 10_000 },
+    );
+    expect(yawns(e)).toHaveLength(0);
+    expect(rejects(e)[0]).toMatchObject({ reason: 'too-wide' });
+  });
+
   it('does not count a laugh: wide, shallow and shaking', () => {
     const det = settled();
     const e = run(
@@ -224,6 +240,9 @@ describe('personalise', () => {
     expect(personalise([2], [20_000])).toMatchObject({ peakGape: 0.5, minHoldMs: 1200 });
     expect(personalise([0.2], [900])).toMatchObject({ peakGape: 0.27, minHoldMs: 700 });
     expect(personalise([], [])).toEqual({});
+    // A wide mouth gets room for its widest yawn; an ordinary one keeps the standard limit.
+    expect(personalise([0.5], [2400], [0.8]).maxWidth).toBeCloseTo(0.88, 2);
+    expect(personalise([0.5], [2400], [0.55]).maxWidth).toBe(0.72);
   });
 });
 

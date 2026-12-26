@@ -23,6 +23,11 @@ export interface DetectorConfig {
   peakGape: number;
   /** Tall and narrow: gape over mouth width, averaged while the mouth is wide open. */
   minMar: number;
+  /**
+   * A yawn does not stretch the mouth sideways; a hard laugh does. Mouth width (corner to
+   * corner, in eye-corner distances), averaged while the mouth is wide open, at most this.
+   */
+  maxWidth: number;
   /** How long the mouth has to stay wide open, in milliseconds. */
   minHoldMs: number;
   /** Open for longer than this is something else (a held note, a dentist). */
@@ -68,13 +73,14 @@ export const DEFAULT_CONFIG: DetectorConfig = {
   closeGape: 0.14,
   peakGape: 0.33,
   minMar: 0.48,
+  maxWidth: 0.72,
   minHoldMs: 900,
   maxHoldMs: 12_000,
   maxWobblePerSec: 2.5,
   wobbleStep: 0.08,
   eyeNarrowRatio: 0.9,
   deepBreathRatio: 1.5,
-  unmeasuredHoldFactor: 1.5,
+  unmeasuredHoldFactor: 1.8,
   unsupportedHoldFactor: 2.2,
   refractoryMs: 2500,
   maxYaw: 1.0,
@@ -98,6 +104,8 @@ export interface YawnEvent {
   startT: number;
   peakGape: number;
   holdMs: number;
+  /** Mouth width, averaged while the mouth was wide open. */
+  width: number;
   votes: { eyes: Vote; breath: Vote };
   /** Eye openness during the yawn over resting openness, when known. */
   eyeRatio: number | null;
@@ -137,6 +145,7 @@ interface Candidate {
   holdMs: number;
   peak: number;
   marSum: number;
+  widthSum: number;
   marN: number;
   reversals: number;
   dir: 1 | -1;
@@ -239,6 +248,7 @@ export class YawnDetector {
           holdMs: 0,
           peak: this.gape,
           marSum: this.mar,
+          widthSum: f.width,
           marN: 1,
           reversals: 0,
           dir: 1,
@@ -260,6 +270,7 @@ export class YawnDetector {
       cand.holdMs += Math.min(dt, MAX_FRAME_MS);
       if (eyesReadable) cand.eyes.push(f.eye);
       cand.marSum += this.mar;
+      cand.widthSum += f.width;
       cand.marN++;
     }
     if (g > cand.peak) cand.peak = g;
@@ -346,6 +357,7 @@ export class YawnDetector {
     if (cand.holdMs < c.minHoldMs) return null;
     if (cand.peak < c.peakGape) return null;
     if (cand.marSum / cand.marN < c.minMar) return null;
+    if (cand.widthSum / cand.marN > c.maxWidth) return null;
     if (this.speechLike(cand, now)) return null;
 
     const eyes = this.eyeVote(cand);
@@ -363,6 +375,7 @@ export class YawnDetector {
       startT: cand.startT,
       peakGape: cand.peak,
       holdMs: cand.holdMs,
+      width: cand.widthSum / cand.marN,
       votes: { eyes: eyes.vote, breath: breath.vote },
       eyeRatio: eyes.ratio,
       breathRatio: breath.ratio,
@@ -374,7 +387,7 @@ export class YawnDetector {
     if (cand.dead) return cand.dead;
     if (cand.peak < c.peakGape) return 'too-shallow';
     if (cand.holdMs < c.minHoldMs) return 'too-short';
-    if (cand.marSum / cand.marN < c.minMar) return 'too-wide';
+    if (cand.marSum / cand.marN < c.minMar || cand.widthSum / cand.marN > c.maxWidth) return 'too-wide';
     if (this.speechLike(cand, now)) return 'wobbly';
     return 'no-second-sign';
   }
@@ -401,7 +414,7 @@ export class YawnDetector {
  * Fit the detector to one person from the yawns seen in the set-up test.
  * Uses the smallest of their yawns so that a modest one still counts, inside safe bounds.
  */
-export function personalise(peaks: number[], lengthsMs: number[]): Partial<DetectorConfig> {
+export function personalise(peaks: number[], lengthsMs: number[], widths: number[] = []): Partial<DetectorConfig> {
   if (peaks.length === 0) return {};
   const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
   const peakGape = clamp(Math.min(...peaks) * 0.8, 0.27, 0.5);
@@ -409,5 +422,7 @@ export function personalise(peaks: number[], lengthsMs: number[]): Partial<Detec
   const out: Partial<DetectorConfig> = { peakGape, openGape, closeGape: openGape * 0.58 };
   // `lengthsMs` are whole yawns, first opening to closed; the wide part is well under half of that.
   if (lengthsMs.length > 0) out.minHoldMs = clamp(Math.min(...lengthsMs) * 0.4, 700, 1200);
+  // A person with a wide mouth yawns wider than the standard limit: make room for their widest.
+  if (widths.length > 0) out.maxWidth = clamp(Math.max(...widths) * 1.1, DEFAULT_CONFIG.maxWidth, 0.95);
   return out;
 }

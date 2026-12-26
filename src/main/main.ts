@@ -85,6 +85,7 @@ class Controller {
   private goodnight = false;
   private test: YawnTest | null = null;
   private testPeaks: number[] = [];
+  private testWidths: number[] = [];
   private testHolds: number[] = [];
   private testStartedAt = 0;
   private testYawnStepAt = 0;
@@ -194,7 +195,7 @@ class Controller {
       else if (verb === 'yawn') {
         const now = Date.now();
         this.onDetector(
-          { kind: 'yawn', t: now, startT: now - 1500, peakGape: 0.5, holdMs: 1500, votes: { eyes: 'yes', breath: 'unknown' }, eyeRatio: 0.7, breathRatio: null },
+          { kind: 'yawn', t: now, startT: now - 1500, peakGape: 0.5, holdMs: 1500, width: 0.55, votes: { eyes: 'yes', breath: 'unknown' }, eyeRatio: 0.7, breathRatio: null },
           now,
         );
       } else if (verb === 'snap' && dir) {
@@ -507,6 +508,7 @@ class Controller {
     // The test starts from the standard thresholds, not from an earlier fit.
     this.detector = new YawnDetector();
     this.testPeaks = [];
+    this.testWidths = [];
     this.testHolds = [];
     this.testStartedAt = Date.now();
     this.testYawnStepAt = 0;
@@ -527,6 +529,7 @@ class Controller {
         this.test = { ...test, falseCounts: test.falseCounts + 1 };
       } else {
         const yawns = test.yawns + 1;
+        this.testWidths.push(e.width);
         this.test = { ...test, yawns, lastRefused: null };
         this.cue({ type: 'yawn', stage: yawns, needed: test.needed });
         if (yawns >= test.needed) {
@@ -547,7 +550,7 @@ class Controller {
     this.testFinishTimer = null;
     const test = this.test;
     if (!test || test.step === 'done') return;
-    const fit = personalise(this.testPeaks, this.testHolds);
+    const fit = personalise(this.testPeaks, this.testHolds, this.testWidths);
     this.store.patchSettings({ fit, fittedAt: now });
     this.store.setLastCheck({
       at: now,
