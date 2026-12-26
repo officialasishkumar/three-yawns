@@ -7,7 +7,7 @@
  * moon is on screen.
  */
 import { app, ipcMain, Menu, nativeImage, powerMonitor, screen, session, shell, systemPreferences, Tray } from 'electron';
-import { existsSync, readFileSync } from 'node:fs';
+import { appendFileSync, existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 // In a packaged build the SDK's native library sits beside the app, not inside the archive.
@@ -42,6 +42,21 @@ const DEV = !app.isPackaged;
 const TALK_MS = 15_000;
 const TEST_YAWNS = 3;
 const LIVE_EVERY_MS = 33;
+
+/**
+ * Developing only: with THREE_YAWNS_LOG=<file>, every decision the detector makes and every
+ * change in what the camera can see is appended to that file with its time, one JSON object
+ * per line. It holds times, reasons and sizes of mouth openings: no pictures, no landmarks.
+ */
+function devLog(entry: Record<string, unknown>): void {
+  const file = DEV ? process.env.THREE_YAWNS_LOG : undefined;
+  if (!file) return;
+  try {
+    appendFileSync(file, JSON.stringify({ at: new Date().toISOString(), ...entry }) + '\n');
+  } catch {
+    // A log that cannot be written must never get in the way.
+  }
+}
 
 /** Developing only: a `.env` beside package.json may hold SMARTSPECTRA_API_KEY. */
 function loadDevEnv(): void {
@@ -99,7 +114,10 @@ class Controller {
     }
     this.detector = new YawnDetector(this.store.settings.fit);
 
-    this.sensor.on('state', () => this.broadcast());
+    this.sensor.on('state', (state) => {
+      devLog({ event: 'sensor', ...state });
+      this.broadcast();
+    });
     this.sensor.on('face', (f, t) => this.onFace(f, t));
     this.sensor.on('breath', (t, v) => this.onBreath(t, v));
     this.sensor.on('flags', (flags) => (this.flags = flags));
@@ -395,6 +413,15 @@ class Controller {
   }
 
   private onDetector(e: DetectorEvent, now: number): void {
+    devLog({
+      event: e.kind,
+      mode: this.test ? `test:${this.test.step}` : 'evening',
+      ...(e.kind === 'rejected' ? { reason: e.reason } : {}),
+      ...(e.kind === 'yawn' ? { eyes: e.votes.eyes, breath: e.votes.breath, eyeRatio: e.eyeRatio, breathRatio: e.breathRatio } : {}),
+      peakGape: Number(e.peakGape.toFixed(3)),
+      ms: Math.round(e.kind === 'closed' ? e.totalMs : e.holdMs),
+      talkingFlag: this.flags.talking,
+    });
     if (this.test) {
       this.onTestEvent(e, now);
       return;
