@@ -135,6 +135,14 @@
   transform: none;
   pointer-events: auto;
 }
+/* It cannot see: the reason hangs there without being asked, and only the reason. */
+.moon-window.is-asking .tag-drop {
+  opacity: 1;
+  transform: none;
+}
+.moon-window.is-asking .tag button {
+  display: none;
+}
 .tag {
   display: flex;
   flex-direction: column;
@@ -145,9 +153,13 @@
   white-space: nowrap;
 }
 .tag .count {
+  max-width: 142px;
   font-size: 20px;
   line-height: 1.1;
   font-weight: 700;
+  white-space: normal;
+  text-align: center;
+  text-wrap: balance;
 }
 .tag button {
   font-size: 15px;

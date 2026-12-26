@@ -51,6 +51,19 @@ function App() {
     if (state) setSound(state.settings.sound);
   }, [state?.settings.sound]);
 
+  // When it has not been able to see for a few seconds, the reason drops down by itself:
+  // a cloud alone does not say "tilt the screen".
+  const blind = state?.sensor.status === 'cant-see' && !!state.sensor.hint && state.sensor.hint !== 'tuning';
+  const [asking, setAsking] = useState(false);
+  useEffect(() => {
+    if (!blind) {
+      setAsking(false);
+      return;
+    }
+    const id = setTimeout(() => setAsking(true), 3000);
+    return () => clearTimeout(id);
+  }, [blind]);
+
   if (!state) return null;
   const t = state.tonight;
   const hidden = state.sensor.status === 'cant-see';
@@ -91,7 +104,7 @@ function App() {
         : `${t.stage} of ${t.needed}`;
 
   return (
-    <div class={`moon-window ${over ? 'is-over' : ''} ${t.stage >= 2 ? 'is-warm' : ''}`}>
+    <div class={`moon-window ${over ? 'is-over' : ''} ${asking && !over ? 'is-asking' : ''} ${t.stage >= 2 ? 'is-warm' : ''}`}>
       <Defs />
       <Hanging length={58} swing={swing}>
         <div

@@ -195,7 +195,7 @@ export class Sensor extends EventEmitter<SensorEvents> {
       enableTelemetry: false,
     });
     this.sdk = sdk;
-    // This session has been running: only then does "idle" mean that a clip has finished.
+    // This session has shown signs of life: only then does "idle" mean that a clip has finished.
     let ran = false;
 
     sdk.on('processingStatus', (status: number) => {
@@ -231,7 +231,15 @@ export class Sensor extends EventEmitter<SensorEvents> {
         }
       }
       const hint = HINTS[code] ?? null;
-      if (this.current.status === 'watching' || this.current.status === 'cant-see') this.set({ hint });
+      // The SDK stays in "starting" until the framing is right, but a hint means the camera
+      // is on and it is looking: say what it needs rather than "getting ready" for ever.
+      ran = true;
+      if (this.current.status === 'starting') {
+        this.lastFaceAt = Date.now();
+        this.set({ status: 'cant-see', hint: hint ?? 'tuning', trouble: null });
+      } else if (this.current.status === 'watching' || this.current.status === 'cant-see') {
+        this.set({ hint });
+      }
     });
 
     sdk.on('error', (code: number, message: string, retryable: boolean) => {
