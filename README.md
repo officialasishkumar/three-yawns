@@ -28,9 +28,9 @@ Download the installer for your system from the [latest release](https://github.
 
 | System | File | Note |
 |---|---|---|
-| macOS (Apple silicon) | `Three-Yawns-…-mac-arm64.dmg` | Not notarised: the first time, right-click the app and choose **Open** |
-| Windows 10/11 (x64) | `Three-Yawns-…-win-x64.exe` | Not signed: choose **More info**, then **Run anyway** |
-| Linux (x64, glibc 2.35 or newer) | `Three-Yawns-…-linux-x86_64.AppImage` | `chmod +x`, then run |
+| macOS (Apple silicon) | [`Three-Yawns-mac-arm64.dmg`](https://github.com/officialasishkumar/three-yawns/releases/latest/download/Three-Yawns-mac-arm64.dmg) | Not notarised: the first time, right-click the app and choose **Open** |
+| Windows 10/11 (x64) | [`Three-Yawns-win-x64.exe`](https://github.com/officialasishkumar/three-yawns/releases/latest/download/Three-Yawns-win-x64.exe) | Not signed: choose **More info**, then **Run anyway** |
+| Linux (x64, glibc 2.35 or newer) | [`Three-Yawns-linux-x86_64.AppImage`](https://github.com/officialasishkumar/three-yawns/releases/latest/download/Three-Yawns-linux-x86_64.AppImage) | `chmod +x`, then run |
 
 You need a free SmartSpectra API key: register at [physiology.presagetech.com](https://physiology.presagetech.com/auth/register) and paste the key when the app asks. Each installer is built and started once by CI, which checks that the SDK's native library loads inside it ([workflow](.github/workflows/build.yml)).
 

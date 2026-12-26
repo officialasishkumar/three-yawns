@@ -71,7 +71,8 @@ jobs:
           if ($p.ExitCode -ne 0) { exit $p.ExitCode }
       - name: The SDK must have loaded
         shell: bash
-        run: grep -q '"sdk": "3\.' self-check.json
+        run: |
+          grep -q '"sdk": "3\.' self-check.json
 
       - uses: actions/upload-artifact@v4
         with:
