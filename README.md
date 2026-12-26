@@ -73,7 +73,7 @@ Pulse, breathing rate and HRV are never requested.
 
 - **The yawn test** (set-up, and any time from Settings). First you count to ten out loud: nothing may be counted. Then you yawn, while the moon yawns too, because yawns are catching. The app fits its thresholds to your yawns and keeps the result: how many yawns it caught, how many it counted while you were only talking, and for how much of the reading the SDK's own talking flag was on. If you cannot yawn to order, you can skip; the standard thresholds are used.
 - **Every night**, the morning card reports how long the camera could actually see you and how many other mouth movements it saw and did not count. Time when it could not see you is never reported as "no yawns".
-- **On recorded clips, through the SDK.** 33 clips of real people yawning, talking, laughing, eating, singing and drinking were played through SmartSpectra and scored: all 8 yawns with the mouth clearly open were counted, none of the 10 that are covered, barely open or cut off, and one false count (a shout) in ten minutes of other footage. Method, numbers and limits are in [VALIDATION.md](VALIDATION.md).
+- **On recorded clips, through the SDK.** 56 clips of real people yawning, talking, laughing, eating, singing and drinking were played through SmartSpectra and scored. First batch (33 clips, used to set the rules): all 8 yawns with the mouth clearly open were counted, none of the 10 that are covered, barely open or cut off, and one false count (a shout). Second batch (23 clips the rules had not seen): 10 of 11 yawns counted and 2 false counts (a hard laugh, a gasp), which led to two tighter rules. Method, numbers and limits are in [VALIDATION.md](VALIDATION.md).
 
 ## Consent and data handling
 
@@ -95,7 +95,7 @@ Pulse, breathing rate and HRV are never requested.
 ## Limits
 
 - A yawn behind a hand is usually not counted: the mouth cannot be seen. In the clips, none of the covered yawns were counted.
-- A scream held for two seconds with the mouth wide open counts as a yawn.
+- A scream held for two seconds with the mouth wide open counts as a yawn. In the first minute of an evening, before the app has seen your resting face, a long gasp could too.
 - The SDK needs light on your face, your face inside the middle of the picture, and one face at a time. When it cannot see you, a paper cloud covers the moon and a tag says why.
 - Breathing is only read when your chest is in the picture, which a laptop camera at arm's length usually does not give.
 - The SDK key is checked online, so the app needs a connection when the camera starts.
@@ -109,7 +109,7 @@ git clone https://github.com/officialasishkumar/three-yawns && cd three-yawns
 npm install          # also fetches the SDK's native runtime for every system (a few hundred MB)
 echo 'SMARTSPECTRA_API_KEY=your-key' > .env    # optional: or paste the key in the app
 npm start            # build and run
-npm test             # 28 unit tests: detector, evening rules, evening window
+npm test             # 29 unit tests: detector, evening rules, evening window
 npm run dist:mac     # or dist:win, dist:linux
 ```
 

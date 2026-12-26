@@ -117,7 +117,9 @@ export class Windows {
   private moonSpot(saved: { x: number; y: number } | null): { x: number; y: number } {
     const primary = RECORD_DIR ? DESK : screen.getPrimaryDisplay().workArea;
     const fallback = { x: primary.x + primary.width - MOON_W - 40, y: primary.y };
-    if (!saved || RECORD_DIR) return fallback;
+    if (!saved) return fallback;
+    // Recording: the saved place along the top edge, on the pretend desktop.
+    if (RECORD_DIR) return { x: Math.min(DESK.width - MOON_W, Math.max(0, saved.x)), y: 0 };
     const display = screen.getDisplayNearestPoint({ x: saved.x + MOON_W / 2, y: saved.y + 20 });
     const a = display.workArea;
     const x = Math.min(a.x + a.width - MOON_W, Math.max(a.x, saved.x));

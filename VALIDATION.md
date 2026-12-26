@@ -69,6 +69,22 @@ Measured with the eye-corner distance as the unit ([`src/core/landmarks.ts`](src
 
 So a mouth opening is a candidate above 0.24, has to reach 0.33, has to be tall (gap over width of 0.48 or more, averaged while open) and has to stay open 0.9 seconds: longer when no second sign agrees. A laugh is as open as a small yawn and lasts longer, and is told apart only by its shape. On the SDK's landmarks the closest call was a bite of a biscuit: 0.36 wide, tall enough, eyes narrowed, open for 0.83 seconds.
 
+## A second batch the rules had not seen
+
+After the rules were set, 23 more clips were collected and labelled by hand: 10 with yawns (11 yawns) and 13 look-alikes chosen to be hard (big bites of a burger and an apple, surprised gasps, a long loud laugh, singing, brushing teeth, blowing out candles, talking, a mimed yawn). The people again differ in skin tone, age, glasses and beards; two clips are of children. Same sources as before, plus one stock clip licensed for private testing only.
+
+| | First run, rules untouched | After two rules were tightened |
+|---|---|---|
+| Yawns counted, of the 11 | **10** | 10 |
+| False counts in 5.4 minutes of look-alikes | **2** | 0 |
+
+- The yawn that was missed starts in profile: the lip gap the SDK reported stayed under the bar until the last moment.
+- The two false counts were a hard laugh held wide open for five seconds and a surprised gasp held for about 1.4 seconds, both before the resting eye openness was known.
+- What changed because of them: a yawn does not stretch the mouth sideways and a hard laugh does, so the mouth's width while open now has a limit (the yawn test widens it for a person with a wide mouth); and before the resting eyes are known, the mouth has to stay open 1.8 times as long instead of 1.5.
+- The right-hand column is no longer a blind result: those rules were changed after looking at these clips. On the first batch the numbers stayed as above (8 counted, 1 false count).
+
+Across both batches, with today's rules: 18 of the 29 labelled yawns counted, and 1 false count (the shout) in 16 minutes of other footage. The 11 not counted are covered by a hand, barely open, cut off by the clip, or (one) in profile.
+
 ## What this does not show
 
 - Spontaneous yawns in general. Most stock clips are acted; only one clip (three yawns by a person talking to a webcam in dim light) is clearly spontaneous.
