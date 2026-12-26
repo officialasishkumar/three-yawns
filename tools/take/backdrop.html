@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8" />
+<title>backdrop</title>
+<style>
+  html, body { height: 100%; margin: 0; }
+  body {
+    background: #e8e6df;
+    font-family: -apple-system, system-ui, sans-serif;
+    display: grid;
+    grid-template-columns: 1fr;
+    place-items: start center;
+    overflow: hidden;
+  }
+  /* One open document, late in the evening: bars instead of words. */
+  .doc {
+    width: min(760px, 52vw);
+    margin: 54px 0 0 22vw;
+    padding: 46px 58px 80px;
+    background: #fbfaf7;
+    border-radius: 10px;
+    box-shadow: 0 1px 0 #d9d6cd, 0 18px 50px -18px rgba(60, 55, 45, 0.35);
+    min-height: 120vh;
+  }
+  .bar { height: 13px; border-radius: 7px; background: #dedbd2; margin: 0 0 15px; }
+  .bar.h { height: 26px; width: 58%; background: #c9c5ba; margin-bottom: 30px; }
+  .bar.s { width: 34%; background: #d3cfc5; margin: 34px 0 20px; height: 17px; }
+  .w9 { width: 96%; } .w8 { width: 88%; } .w7 { width: 79%; } .w6 { width: 67%; } .w4 { width: 43%; }
+  .pic { height: 150px; border-radius: 8px; background: linear-gradient(135deg, #d8d4c9, #cfcabd); margin: 26px 0; }
+</style>
+<div class="doc" aria-hidden="true">
+  <div class="bar h"></div>
+  <div class="bar w9"></div><div class="bar w8"></div><div class="bar w9"></div><div class="bar w6"></div>
+  <div class="bar s"></div>
+  <div class="bar w8"></div><div class="bar w9"></div><div class="bar w7"></div><div class="bar w9"></div><div class="bar w4"></div>
+  <div class="pic"></div>
+  <div class="bar w9"></div><div class="bar w7"></div><div class="bar w8"></div><div class="bar w9"></div><div class="bar w6"></div>
+  <div class="bar s"></div>
+  <div class="bar w8"></div><div class="bar w9"></div><div class="bar w7"></div><div class="bar w8"></div>
+  <div class="bar w9"></div><div class="bar w6"></div><div class="bar w8"></div><div class="bar w9"></div>
+</div>
+</html>

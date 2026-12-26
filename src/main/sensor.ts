@@ -93,6 +93,8 @@ export class Sensor extends EventEmitter<SensorEvents> {
   private apiKey = '';
   private wanted = false;
   private previewOn = false;
+  private previewWidth = PREVIEW_WIDTH;
+  private previewEveryMs = PREVIEW_EVERY_MS;
   private lastPreviewAt = 0;
   private lastFaceAt = 0;
   /** The SDK's own clock at the last face frame, so that "no face" can be timed on the same clock. */
@@ -132,6 +134,12 @@ export class Sensor extends EventEmitter<SensorEvents> {
 
   setPreview(on: boolean): void {
     this.previewOn = on;
+  }
+
+  /** A larger or smoother preview picture than the default (used when recording the screen). */
+  setPreviewQuality(width: number, everyMs: number): void {
+    this.previewWidth = Math.max(160, Math.min(1920, Math.round(width)));
+    this.previewEveryMs = Math.max(16, Math.round(everyMs));
   }
 
   private set(patch: Partial<SensorState>): void {
@@ -299,9 +307,9 @@ export class Sensor extends EventEmitter<SensorEvents> {
     sdk.on('videoOutput', (buf: Buffer, width: number, height: number, stride: number, format: number) => {
       if (sdk !== this.sdk || !this.previewOn) return;
       const now = Date.now();
-      if (now - this.lastPreviewAt < PREVIEW_EVERY_MS) return;
+      if (now - this.lastPreviewAt < this.previewEveryMs) return;
       this.lastPreviewAt = now;
-      const frame = shrink(buf, width, height, stride, format);
+      const frame = shrink(buf, width, height, stride, format, this.previewWidth);
       if (frame) this.emit('preview', frame);
     });
 
@@ -379,12 +387,12 @@ export class Sensor extends EventEmitter<SensorEvents> {
 }
 
 /** Shrinks an SDK frame to a small RGBA picture for the on-screen preview. */
-function shrink(buf: Buffer, width: number, height: number, stride: number, format: number): PreviewFrame | null {
+function shrink(buf: Buffer, width: number, height: number, stride: number, format: number, maxWidth: number): PreviewFrame | null {
   // 0 RGB, 1 BGR, 2 RGBA, 3 BGRA. Other layouts are not drawn.
   if (format < 0 || format > 3 || width <= 0 || height <= 0) return null;
   const bpp = format <= 1 ? 3 : 4;
   const swap = format === 1 || format === 3;
-  const w = Math.min(PREVIEW_WIDTH, width);
+  const w = Math.min(maxWidth, width);
   const h = Math.max(1, Math.round((height * w) / width));
   const out = new Uint8Array(w * h * 4);
   for (let y = 0; y < h; y++) {

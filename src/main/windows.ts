@@ -5,12 +5,28 @@
  *   panel    the ordinary window: set-up, tonight, mornings, settings
  *   overlay  one see-through window per screen: warms the screen, then dims it and holds the list
  */
-import { BrowserWindow, screen, shell, type Display, type Rectangle } from 'electron';
+import { app, BrowserWindow, screen, shell, type Display, type Rectangle } from 'electron';
 import { join } from 'node:path';
+import { Recorder, type DeskArea } from './record';
 
 const PRELOAD = join(__dirname, '../preload/preload.js');
 const PAGE = (name: string) => join(__dirname, `../renderer/${name}.html`);
 const MAC = process.platform === 'darwin';
+
+/**
+ * Developing only, for recording the screen: THREE_YAWNS_SEES_SCALE enlarges the camera-view
+ * window and THREE_YAWNS_SEES_AT="x,y" places it (from the top left of the work area).
+ */
+const DEV = !app.isPackaged;
+const SEES_SCALE = DEV ? Math.max(1, Math.min(3, Number(process.env.THREE_YAWNS_SEES_SCALE) || 1)) : 1;
+const SEES_AT = DEV && process.env.THREE_YAWNS_SEES_AT ? process.env.THREE_YAWNS_SEES_AT.split(',').map(Number) : null;
+
+/**
+ * Developing only: with THREE_YAWNS_RECORD=<folder> no window is ever shown. They are drawn
+ * off-screen on a pretend desktop of 1280 by 720 and recorded (see record.ts).
+ */
+const RECORD_DIR = DEV ? (process.env.THREE_YAWNS_RECORD ?? null) : null;
+const DESK: DeskArea = { x: 0, y: 0, width: 1280, height: 720 };
 
 /** The moon hangs from the top edge of a screen in a window this size. */
 export const MOON_W = 190;
@@ -31,9 +47,24 @@ const webPreferences = {
   sandbox: true,
   nodeIntegration: false,
   backgroundThrottling: false,
+  // One and a half pixels per point: the pretend desktop comes out as 1920 by 1080.
+  ...(RECORD_DIR ? { offscreen: { deviceScaleFactor: 1.5 } } : {}),
 };
 
+/** Put a window on the screen, unless the windows are being recorded off-screen. */
+function reveal(win: BrowserWindow, focus = false): void {
+  if (RECORD_DIR || win.isDestroyed()) return;
+  if (focus) {
+    win.show();
+    win.focus();
+  } else {
+    win.showInactive();
+  }
+}
+
 export class Windows {
+  /** Developing only: the off-screen recording, when one is being made. */
+  readonly recorder: Recorder | null = RECORD_DIR ? new Recorder(RECORD_DIR, { desk: DESK }) : null;
   panel: BrowserWindow | null = null;
   moon: BrowserWindow | null = null;
   sees: BrowserWindow | null = null;
@@ -51,8 +82,7 @@ export class Windows {
   openPanel(onClosed: () => void): BrowserWindow {
     if (this.panel && !this.panel.isDestroyed()) {
       if (this.panel.isMinimized()) this.panel.restore();
-      this.panel.show();
-      this.panel.focus();
+      reveal(this.panel, true);
       return this.panel;
     }
     const win = new BrowserWindow({
@@ -68,7 +98,7 @@ export class Windows {
       webPreferences,
     });
     harden(win);
-    win.once('ready-to-show', () => win.show());
+    win.once('ready-to-show', () => reveal(win, true));
     win.on('closed', () => {
       this.panel = null;
       onClosed();
@@ -86,9 +116,9 @@ export class Windows {
 
   /** The moon always hangs from the top edge of a screen; only its place along the edge is kept. */
   private moonSpot(saved: { x: number; y: number } | null): { x: number; y: number } {
-    const primary = screen.getPrimaryDisplay().workArea;
+    const primary = RECORD_DIR ? DESK : screen.getPrimaryDisplay().workArea;
     const fallback = { x: primary.x + primary.width - MOON_W - 40, y: primary.y };
-    if (!saved) return fallback;
+    if (!saved || RECORD_DIR) return fallback;
     const display = screen.getDisplayNearestPoint({ x: saved.x + MOON_W / 2, y: saved.y + 20 });
     const a = display.workArea;
     const x = Math.min(a.x + a.width - MOON_W, Math.max(a.x, saved.x));
@@ -103,7 +133,7 @@ export class Windows {
 
   showMoon(saved: { x: number; y: number } | null): void {
     if (this.moon && !this.moon.isDestroyed()) {
-      if (!this.moon.isVisible()) this.moon.showInactive();
+      if (!this.moon.isVisible()) reveal(this.moon);
       return;
     }
     const at = this.moonSpot(saved);
@@ -134,7 +164,8 @@ export class Windows {
     // Only the moon itself takes the pointer; the empty part of its window lets clicks through.
     // (Linux cannot forward pointer movement through a window, so there the window stays solid.)
     if (process.platform !== 'linux') win.setIgnoreMouseEvents(true, { forward: true });
-    win.once('ready-to-show', () => win.showInactive());
+    win.once('ready-to-show', () => reveal(win));
+    this.recorder?.attach('moon', win);
     win.on('closed', () => {
       if (this.moon === win) this.moon = null;
     });
@@ -166,15 +197,15 @@ export class Windows {
 
   openSees(onClosed: () => void): void {
     if (this.sees && !this.sees.isDestroyed()) {
-      this.sees.showInactive();
+      reveal(this.sees);
       return;
     }
-    const area = screen.getPrimaryDisplay().workArea;
+    const area = RECORD_DIR ? DESK : screen.getPrimaryDisplay().workArea;
     const win = new BrowserWindow({
-      x: area.x + 36,
-      y: area.y + 36,
-      width: 440,
-      height: 434,
+      x: area.x + (SEES_AT?.[0] ?? 36),
+      y: area.y + (SEES_AT?.[1] ?? 36),
+      width: Math.round(440 * SEES_SCALE),
+      height: Math.round(434 * SEES_SCALE),
       frame: false,
       transparent: true,
       resizable: false,
@@ -193,7 +224,9 @@ export class Windows {
     // One step above the dimmed screen, so the picture stays visible through bedtime.
     win.setAlwaysOnTop(true, 'screen-saver', 1);
     win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
-    win.once('ready-to-show', () => win.showInactive());
+    win.once('ready-to-show', () => reveal(win));
+    this.recorder?.attach('sees', win);
+    if (SEES_SCALE !== 1) win.webContents.on('did-finish-load', () => win.webContents.setZoomFactor(SEES_SCALE));
     win.on('closed', () => {
       if (this.sees === win) this.sees = null;
       onClosed();
@@ -237,7 +270,8 @@ export class Windows {
     win.setAlwaysOnTop(true, 'screen-saver');
     win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
     win.setIgnoreMouseEvents(true);
-    win.once('ready-to-show', () => win.showInactive());
+    win.once('ready-to-show', () => reveal(win));
+    this.recorder?.attach('overlay', win);
     win.on('closed', () => this.overlays.delete(display.id));
     void win.loadFile(PAGE('overlay'), { query: { primary: String(display.id === this.primaryId()) } });
     return win;
@@ -245,12 +279,16 @@ export class Windows {
 
   /** The screen the pointer is on: that is where the list goes. */
   private primaryId(): number {
+    if (RECORD_DIR) return screen.getPrimaryDisplay().id;
     return screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).id;
   }
 
   /** Make sure every screen has its overlay (they start clear and click-through). */
   ensureOverlays(): void {
-    const displays = screen.getAllDisplays();
+    // Recording: one pretend screen, the size of the pretend desktop.
+    const displays: Display[] = RECORD_DIR
+      ? [{ ...screen.getPrimaryDisplay(), bounds: { ...DESK }, workArea: { ...DESK } }]
+      : screen.getAllDisplays();
     for (const d of displays) {
       const have = this.overlays.get(d.id);
       if (have && !have.isDestroyed()) {
@@ -275,10 +313,7 @@ export class Windows {
       if (win.isDestroyed()) continue;
       win.setIgnoreMouseEvents(!on);
       win.setFocusable(on);
-      if (on) {
-        win.show();
-        win.focus();
-      }
+      if (on) reveal(win, true);
     }
   }
 

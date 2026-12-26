@@ -48,11 +48,14 @@ const LIVE_EVERY_MS = 33;
  * change in what the camera can see is appended to that file with its time, one JSON object
  * per line. It holds times, reasons and sizes of mouth openings: no pictures, no landmarks.
  */
+/** Developing only: seconds on the off-screen recording's clock, when one is being made. */
+let recordClock: (() => number) | null = null;
+
 function devLog(entry: Record<string, unknown>): void {
   const file = DEV ? process.env.THREE_YAWNS_LOG : undefined;
   if (!file) return;
   try {
-    appendFileSync(file, JSON.stringify({ at: new Date().toISOString(), ...entry }) + '\n');
+    appendFileSync(file, JSON.stringify({ at: new Date().toISOString(), ...(recordClock ? { rec: Number(recordClock().toFixed(2)) } : {}), ...entry }) + '\n');
   } catch {
     // A log that cannot be written must never get in the way.
   }
@@ -118,6 +121,12 @@ class Controller {
       this.evening = new Evening({}, saved.evening);
     }
     this.detector = new YawnDetector(this.store.settings.fit);
+    const recorder = this.windows.recorder;
+    if (recorder) recordClock = () => recorder.now;
+    // Developing only: a sharper, smoother camera picture for recording the screen.
+    if (DEV && process.env.THREE_YAWNS_PREVIEW_WIDTH) {
+      this.sensor.setPreviewQuality(Number(process.env.THREE_YAWNS_PREVIEW_WIDTH), 40);
+    }
 
     this.sensor.on('state', (state) => {
       devLog({ event: 'sensor', ...state });
@@ -788,7 +797,9 @@ class Controller {
     this.store.flush();
     const stopped = this.sensor.stop().then(() => true);
     const giveUp = new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 3000));
-    void Promise.race([stopped, giveUp]).then((clean) => {
+    void Promise.race([stopped, giveUp]).then(async (clean) => {
+      // Developing only: finish the recording's files before leaving.
+      await this.windows.recorder?.stop().catch((e: unknown) => console.error('[record]', e));
       if (clean) app.exit(0);
       // The SDK did not answer. Everything is saved; leave without a teardown it could crash in.
       else process.kill(process.pid, 'SIGKILL');
