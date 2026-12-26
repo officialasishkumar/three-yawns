@@ -95,7 +95,7 @@ Pulse, breathing rate and HRV are never requested.
 ## Limits
 
 - A yawn behind a hand is usually not counted: the mouth cannot be seen. In the clips, none of the covered yawns were counted.
-- A scream held for two seconds with the mouth wide open counts as a yawn. In the first minute of an evening, before the app has seen your resting face, a long gasp could too.
+- A scream held for two seconds with the mouth wide open counts as a yawn. In the first seconds of an evening, before the app has seen your face at rest, a long gasp could too.
 - The SDK needs light on your face, your face inside the middle of the picture, and one face at a time. When it cannot see you, a paper cloud covers the moon and a tag says why.
 - Breathing is only read when your chest is in the picture, which a laptop camera at arm's length usually does not give.
 - The SDK key is checked online, so the app needs a connection when the camera starts.
