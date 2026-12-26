@@ -178,6 +178,7 @@ export class Recorder {
           fps: this.fps,
           frames,
           seconds: frames / this.fps,
+          scale: this.scale,
           width: Math.round(this.desk.width * this.scale),
           height: Math.round(this.desk.height * this.scale),
           startedAt: new Date(this.startedAt).toISOString(),

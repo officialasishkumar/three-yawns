@@ -23,10 +23,10 @@ function browserPath() {
 }
 
 // 1. The backdrop, at the recording's own size.
-const scale = layout.width / 1280;
+const scale = layout.scale ?? layout.width / 1280;
 const backdrop = join(dir, 'backdrop.png');
 const browser = await chromium.launch({ executablePath: process.env.CHROME ?? browserPath() });
-const page = await (await browser.newContext({ viewport: { width: 1280, height: Math.round(layout.height / scale) }, deviceScaleFactor: scale })).newPage();
+const page = await (await browser.newContext({ viewport: { width: Math.round(layout.width / scale), height: Math.round(layout.height / scale) }, deviceScaleFactor: scale })).newPage();
 await page.goto(pathToFileURL(resolve('tools/take/backdrop.html')).href);
 await page.screenshot({ path: backdrop });
 await browser.close();

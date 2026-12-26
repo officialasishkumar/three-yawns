@@ -13,20 +13,19 @@ const PRELOAD = join(__dirname, '../preload/preload.js');
 const PAGE = (name: string) => join(__dirname, `../renderer/${name}.html`);
 const MAC = process.platform === 'darwin';
 
-/**
- * Developing only, for recording the screen: THREE_YAWNS_SEES_SCALE enlarges the camera-view
- * window and THREE_YAWNS_SEES_AT="x,y" places it (from the top left of the work area).
- */
+/** Developing only: THREE_YAWNS_SEES_AT="x,y" places the camera-view window (from the top left of the work area). */
 const DEV = !app.isPackaged;
-const SEES_SCALE = DEV ? Math.max(1, Math.min(3, Number(process.env.THREE_YAWNS_SEES_SCALE) || 1)) : 1;
 const SEES_AT = DEV && process.env.THREE_YAWNS_SEES_AT ? process.env.THREE_YAWNS_SEES_AT.split(',').map(Number) : null;
 
 /**
  * Developing only: with THREE_YAWNS_RECORD=<folder> no window is ever shown. They are drawn
- * off-screen on a pretend desktop of 1280 by 720 and recorded (see record.ts).
+ * off-screen on a pretend desktop (1280 by 720 points, or THREE_YAWNS_RECORD_DESK=WxH) and
+ * recorded at 1920 pixels across (see record.ts).
  */
 const RECORD_DIR = DEV ? (process.env.THREE_YAWNS_RECORD ?? null) : null;
-const DESK: DeskArea = { x: 0, y: 0, width: 1280, height: 720 };
+const [DESK_W, DESK_H] = (process.env.THREE_YAWNS_RECORD_DESK ?? '1280x720').split('x').map(Number) as [number, number];
+const DESK: DeskArea = { x: 0, y: 0, width: DESK_W || 1280, height: DESK_H || 720 };
+const RECORD_SCALE = 1920 / DESK.width;
 
 /** The moon hangs from the top edge of a screen in a window this size. */
 export const MOON_W = 190;
@@ -47,8 +46,8 @@ const webPreferences = {
   sandbox: true,
   nodeIntegration: false,
   backgroundThrottling: false,
-  // One and a half pixels per point: the pretend desktop comes out as 1920 by 1080.
-  ...(RECORD_DIR ? { offscreen: { deviceScaleFactor: 1.5 } } : {}),
+  // Enough pixels per point for the pretend desktop to come out 1920 across.
+  ...(RECORD_DIR ? { offscreen: { deviceScaleFactor: RECORD_SCALE } } : {}),
 };
 
 /** Put a window on the screen, unless the windows are being recorded off-screen. */
@@ -64,7 +63,7 @@ function reveal(win: BrowserWindow, focus = false): void {
 
 export class Windows {
   /** Developing only: the off-screen recording, when one is being made. */
-  readonly recorder: Recorder | null = RECORD_DIR ? new Recorder(RECORD_DIR, { desk: DESK }) : null;
+  readonly recorder: Recorder | null = RECORD_DIR ? new Recorder(RECORD_DIR, { desk: DESK, scale: RECORD_SCALE }) : null;
   panel: BrowserWindow | null = null;
   moon: BrowserWindow | null = null;
   sees: BrowserWindow | null = null;
@@ -204,8 +203,8 @@ export class Windows {
     const win = new BrowserWindow({
       x: area.x + (SEES_AT?.[0] ?? 36),
       y: area.y + (SEES_AT?.[1] ?? 36),
-      width: Math.round(440 * SEES_SCALE),
-      height: Math.round(434 * SEES_SCALE),
+      width: 440,
+      height: 434,
       frame: false,
       transparent: true,
       resizable: false,
@@ -226,7 +225,6 @@ export class Windows {
     win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
     win.once('ready-to-show', () => reveal(win));
     this.recorder?.attach('sees', win);
-    if (SEES_SCALE !== 1) win.webContents.on('did-finish-load', () => win.webContents.setZoomFactor(SEES_SCALE));
     win.on('closed', () => {
       if (this.sees === win) this.sees = null;
       onClosed();
