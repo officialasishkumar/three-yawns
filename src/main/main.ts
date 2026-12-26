@@ -143,7 +143,11 @@ class Controller {
 
     powerMonitor.on('suspend', () => this.sleep());
     powerMonitor.on('lock-screen', () => this.sleep());
-    powerMonitor.on('shutdown', () => this.sleep());
+    powerMonitor.on('shutdown', (e?: { preventDefault?: () => void }) => {
+      this.sleep();
+      // Ask the system to wait the moment it takes to release the camera.
+      if (this.quitFromOutside()) e?.preventDefault?.();
+    });
     powerMonitor.on('resume', () => this.wake());
     powerMonitor.on('unlock-screen', () => this.wake());
     screen.on('display-added', () => this.reconcile());
@@ -760,17 +764,39 @@ class Controller {
     this.tray.setContextMenu(Menu.buildFromTemplate(items));
   }
 
+  /**
+   * Asked to close from outside (log-out, restart, the Dock, a signal). The SDK's threads
+   * must have stopped before the app is torn down, or they call back into a process that is
+   * already going and it crashes. Returns true when the caller has to hold the quit: the
+   * camera is being released, and the app leaves by itself as soon as that is done.
+   */
+  quitFromOutside(): boolean {
+    if (this.quitting) return !this.sensor.idle;
+    if (this.sensor.idle) {
+      this.quitting = true;
+      this.persistNight();
+      this.store.flush();
+      return false;
+    }
+    this.quit();
+    return true;
+  }
+
   private quit(): void {
     this.quitting = true;
     this.persistNight();
     this.store.flush();
-    // The camera is released first; if the SDK does not answer, the app still goes.
-    const giveUp = new Promise<void>((resolve) => setTimeout(resolve, 3000));
-    void Promise.race([this.sensor.stop(), giveUp]).finally(() => app.exit(0));
+    const stopped = this.sensor.stop().then(() => true);
+    const giveUp = new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 3000));
+    void Promise.race([stopped, giveUp]).then((clean) => {
+      if (clean) app.exit(0);
+      // The SDK did not answer. Everything is saved; leave without a teardown it could crash in.
+      else process.kill(process.pid, 'SIGKILL');
+    });
   }
 
   showPanel(): void {
-    this.openPanel();
+    if (!this.quitting) this.openPanel();
   }
 }
 
@@ -813,6 +839,9 @@ if (checkArg) {
   // This is a tray app: closing the panel leaves it running.
   app.on('window-all-closed', () => {});
   app.on('activate', () => controller?.showPanel());
+  app.on('before-quit', (e) => {
+    if (controller?.quitFromOutside()) e.preventDefault();
+  });
 
   void app.whenReady().then(() => {
     loadDevEnv();

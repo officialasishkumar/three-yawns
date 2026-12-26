@@ -117,6 +117,11 @@ export class Sensor extends EventEmitter<SensorEvents> {
     return this.wanted;
   }
 
+  /** No SDK session exists and none is being shut down: the app can be closed safely. */
+  get idle(): boolean {
+    return this.sdk === null && this.stopping === null;
+  }
+
   static sdkVersion(): string {
     try {
       return String(require('@smartspectra/node-sdk').SmartSpectraSDK.version);
