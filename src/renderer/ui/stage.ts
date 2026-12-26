@@ -60,7 +60,7 @@ function base(): AppState {
       lastYawnAt: null,
     },
     test: null,
-    lastCheck: { at: now - 86_400_000, talkMs: 15_000, falseCounts: 0, yawns: 3, yawnStepS: 74 },
+    lastCheck: { at: now - 86_400_000, talkMs: 15_000, falseCounts: 0, yawns: 3, yawnStepS: 74, talkFlagShare: 0.62 },
     nights: [
       night('n1', 1, [29, 36, 40], 4),
       night('n2', 2, [18, 44], null),

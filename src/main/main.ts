@@ -79,6 +79,10 @@ class Controller {
   private tray: Tray | null = null;
   private lastLiveAt = 0;
   private lastFaceWallAt = 0;
+  private flags = { blinking: false, talking: false };
+  /** During the read-aloud step: frames seen, and frames the SDK flagged as talking. */
+  private talkFrames = 0;
+  private talkFlagged = 0;
   private breathMean = 0;
   private breathDev = 0;
   private breathNow = 0;
@@ -98,6 +102,7 @@ class Controller {
     this.sensor.on('state', () => this.broadcast());
     this.sensor.on('face', (f, t) => this.onFace(f, t));
     this.sensor.on('breath', (t, v) => this.onBreath(t, v));
+    this.sensor.on('flags', (flags) => (this.flags = flags));
     this.sensor.on('preview', (frame) => {
       for (const w of this.windows.all()) {
         if (this.previewBy.has(w.webContents.id)) w.webContents.send(CHANNEL.preview, frame);
@@ -342,6 +347,8 @@ class Controller {
       else this.night.unseenMs += dt;
     }
     if (this.test?.step === 'talk' && f) {
+      this.talkFrames++;
+      if (this.flags.talking) this.talkFlagged++;
       this.test = { ...this.test, talkLeftMs: Math.max(0, this.test.talkLeftMs - dt) };
       if (this.test.talkLeftMs === 0) {
         this.test = { ...this.test, step: 'yawn' };
@@ -350,7 +357,7 @@ class Controller {
       this.broadcast();
     }
 
-    for (const e of this.detector.push(f, t)) this.onDetector(e, now);
+    for (const e of this.detector.push(f, t, this.flags)) this.onDetector(e, now);
 
     if (now - this.lastLiveAt >= LIVE_EVERY_MS) {
       this.lastLiveAt = now;
@@ -403,6 +410,8 @@ class Controller {
     this.testHolds = [];
     this.testStartedAt = Date.now();
     this.testYawnStepAt = 0;
+    this.talkFrames = 0;
+    this.talkFlagged = 0;
     this.test = { step: 'talk', talkLeftMs: TALK_MS, falseCounts: 0, yawns: 0, needed: TEST_YAWNS, lastRefused: null };
     this.reconcile();
   }
@@ -446,6 +455,7 @@ class Controller {
       falseCounts: test.falseCounts,
       yawns: test.yawns,
       yawnStepS: Math.round((now - this.testYawnStepAt) / 1000),
+      talkFlagShare: this.talkFrames > 0 ? this.talkFlagged / this.talkFrames : null,
     });
     this.test = { ...test, step: 'done' };
     this.detector = new YawnDetector(fit);

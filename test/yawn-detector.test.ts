@@ -214,3 +214,45 @@ describe('personalise', () => {
     expect(personalise([], [])).toEqual({});
   });
 });
+
+describe('the SDK flags', () => {
+  it('leaves blinks out of the eye measurement', () => {
+    // Half of the resting frames are blinks (eyes shut). Flagged, they do not drag the baseline down.
+    const flagged = new YawnDetector();
+    const blind = new YawnDetector();
+    for (let t = 0; t < 12_000; t += STEP) {
+      const blink = Math.floor(t / 300) % 2 === 0;
+      const f = faceFeatures(facePoints({ gape: 0.02, eye: blink ? 0.05 : 0.28 }), t);
+      flagged.push(f, t, { blinking: blink });
+      blind.push(f, t);
+    }
+    expect(flagged.restingEye).toBeCloseTo(0.28, 2);
+    expect(blind.restingEye!).toBeLessThan(0.28);
+  });
+
+  it('takes the talking flag as speech only when the mouth is also moving back and forth', () => {
+    // A clean yawn while the flag happens to be on: still a yawn.
+    const a = settled();
+    let events: DetectorEvent[] = [];
+    for (let t = 10_000; t < 18_000; t += STEP) {
+      const k = bump(t, 10_500, 1000, 2200, 800);
+      events.push(...a.push(faceFeatures(facePoints({ gape: 0.02 + 0.55 * k, eye: 0.28 - 0.12 * k }), t), t, { talking: true }));
+    }
+    expect(yawns(events)).toHaveLength(1);
+
+    // A wide mouth that keeps moving, flagged as talking: not a yawn. Without the flag the
+    // same movement is slow enough to pass.
+    const moving = (t: number) => {
+      const k = bump(t, 10_500, 500, 3000, 500);
+      return { gape: 0.02 + k * (0.45 + 0.12 * Math.sin((2 * Math.PI * 2.2 * t) / 1000)), eye: 0.28 - 0.12 * k };
+    };
+    const b = settled();
+    events = [];
+    for (let t = 10_000; t < 18_000; t += STEP) events.push(...b.push(faceFeatures(facePoints(moving(t)), t), t, { talking: true }));
+    expect(yawns(events)).toHaveLength(0);
+    const c = settled();
+    events = [];
+    for (let t = 10_000; t < 18_000; t += STEP) events.push(...c.push(faceFeatures(facePoints(moving(t)), t), t));
+    expect(yawns(events)).toHaveLength(1);
+  });
+});

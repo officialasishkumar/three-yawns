@@ -45,6 +45,12 @@ export interface DetectorConfig {
   maxYaw: number;
   /** A candidate survives a gap in frames up to this long. */
   maxGapMs: number;
+  /**
+   * The SDK's talking flag counts against a candidate only when it was on for at least this
+   * share of the opening and the mouth also kept changing direction (people yawn mid-sentence,
+   * and the flag alone is not dependable).
+   */
+  talkingShare: number;
 }
 
 /**
@@ -71,6 +77,7 @@ export const DEFAULT_CONFIG: DetectorConfig = {
   refractoryMs: 2500,
   maxYaw: 0.8,
   maxGapMs: 700,
+  talkingShare: 0.6,
 };
 
 export type RejectReason =
@@ -116,6 +123,14 @@ export interface ClosedEvent {
 
 export type DetectorEvent = YawnEvent | RejectEvent | ClosedEvent;
 
+/** The SDK's own per-frame flags, when it reported them. */
+export interface Flags {
+  /** A blink is in progress: the eyes are left out of the measurement for this frame. */
+  blinking?: boolean;
+  /** The SDK thinks the person is talking. */
+  talking?: boolean;
+}
+
 interface Candidate {
   startT: number;
   lastT: number;
@@ -127,6 +142,8 @@ interface Candidate {
   dir: 1 | -1;
   extreme: number;
   eyes: number[];
+  frames: number;
+  talking: number;
   belowSince: number | null;
   counted: boolean;
   dead: RejectReason | null;
@@ -179,7 +196,7 @@ export class YawnDetector {
   }
 
   /** Feed one frame. Pass null when no face was found. Returns what happened, usually nothing. */
-  push(f: FaceFeatures | null, t = f?.t ?? 0): DetectorEvent[] {
+  push(f: FaceFeatures | null, t = f?.t ?? 0, flags: Flags = {}): DetectorEvent[] {
     const out: DetectorEvent[] = [];
     const c = this.config;
 
@@ -200,7 +217,7 @@ export class YawnDetector {
     const facing = Math.abs(f.yaw) <= c.maxYaw;
 
     // Learn resting eye openness while the mouth is shut and the head is facing the camera.
-    if (this.gape < c.closeGape * 0.6 && facing && f.t - this.restLastT >= REST_EVERY_MS) {
+    if (this.gape < c.closeGape * 0.6 && facing && !flags.blinking && f.t - this.restLastT >= REST_EVERY_MS) {
       this.rest.push(f.eye);
       if (this.rest.length > REST_KEEP) this.rest.shift();
       this.restLastT = f.t;
@@ -224,7 +241,9 @@ export class YawnDetector {
           reversals: 0,
           dir: 1,
           extreme: this.gape,
-          eyes: [f.eye],
+          eyes: flags.blinking ? [] : [f.eye],
+          frames: 1,
+          talking: flags.talking ? 1 : 0,
           belowSince: null,
           counted: false,
           dead: null,
@@ -236,9 +255,11 @@ export class YawnDetector {
     cand.lastT = f.t;
     const g = this.gape;
 
+    cand.frames++;
+    if (flags.talking) cand.talking++;
     if (g >= c.openGape) {
       cand.holdMs += dt;
-      cand.eyes.push(f.eye);
+      if (!flags.blinking) cand.eyes.push(f.eye);
       cand.marSum += this.mar;
       cand.marN++;
     }
@@ -299,6 +320,13 @@ export class YawnDetector {
     this.breath.clear();
   }
 
+  /** Speech: the mouth keeps changing direction, or it changes direction and the SDK says "talking". */
+  private speechLike(cand: Candidate, now: number): boolean {
+    const rate = this.wobbleRate(cand, now);
+    if (rate > this.config.maxWobblePerSec) return true;
+    return rate >= 1 && cand.talking / cand.frames >= this.config.talkingShare;
+  }
+
   private wobbleRate(cand: Candidate, now: number): number {
     const seconds = Math.max(0.5, (now - cand.startT) / 1000);
     // One change of direction is the yawn itself: opening, then closing.
@@ -317,7 +345,7 @@ export class YawnDetector {
     if (cand.holdMs < c.minHoldMs) return null;
     if (cand.peak < c.peakGape) return null;
     if (cand.marSum / cand.marN < c.minMar) return null;
-    if (this.wobbleRate(cand, now) > c.maxWobblePerSec) return null;
+    if (this.speechLike(cand, now)) return null;
 
     const eyes = this.eyeVote(cand);
     const breath = this.breath.deepBreath(cand.startT - 2500, now, c.deepBreathRatio);
@@ -346,7 +374,7 @@ export class YawnDetector {
     if (cand.peak < c.peakGape) return 'too-shallow';
     if (cand.holdMs < c.minHoldMs) return 'too-short';
     if (cand.marSum / cand.marN < c.minMar) return 'too-wide';
-    if (this.wobbleRate(cand, now) > c.maxWobblePerSec) return 'wobbly';
+    if (this.speechLike(cand, now)) return 'wobbly';
     return 'no-second-sign';
   }
 

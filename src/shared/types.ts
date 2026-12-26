@@ -137,6 +137,12 @@ export interface SelfCheck {
   yawns: number;
   /** Seconds from the start of the yawn step to the last yawn. */
   yawnStepS: number;
+  /**
+   * Share of the read-aloud step in which the SDK's own talking flag was on (0 to 1), or null
+   * if not measured. Reading aloud is talking the whole time, so this shows how far the flag
+   * can be trusted on this person, camera and light.
+   */
+  talkFlagShare: number | null;
 }
 
 export interface Tonight extends EveningSnapshot {

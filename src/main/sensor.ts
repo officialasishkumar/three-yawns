@@ -17,6 +17,8 @@ export type Source = { kind: 'camera' } | { kind: 'clip'; path: string };
 export interface SensorEvents {
   /** One face frame (null: no usable face), with its time on the stream's clock in ms. */
   face: [features: FaceFeatures | null, t: number];
+  /** The SDK's blink and talking flags changed. */
+  flags: [flags: { blinking: boolean; talking: boolean }];
   breath: [t: number, value: number];
   state: [state: SensorState];
   preview: [frame: PreviewFrame];
@@ -88,6 +90,7 @@ export class Sensor extends EventEmitter<SensorEvents> {
   private retries = 0;
   private stopping: Promise<void> | null = null;
   private current: SensorState = { status: 'off', hint: null, trouble: null, source: 'camera' };
+  private flags = { blinking: false, talking: false };
 
   get state(): SensorState {
     return this.current;
@@ -194,6 +197,19 @@ export class Sensor extends EventEmitter<SensorEvents> {
         m = decode(buf);
       } catch {
         return;
+      }
+      // The SDK's own blink and talking flags: the latest value of each.
+      const blink = m.face?.blinking?.at(-1);
+      const talk = m.face?.talking?.at(-1);
+      if (blink || talk) {
+        const next = {
+          blinking: blink ? !!blink.detected : this.flags.blinking,
+          talking: talk ? !!talk.detected : this.flags.talking,
+        };
+        if (next.blinking !== this.flags.blinking || next.talking !== this.flags.talking) {
+          this.flags = next;
+          this.emit('flags', next);
+        }
       }
       for (const lm of m.face?.landmarks ?? []) {
         const pts = lm.value as { x: number; y: number }[] | undefined;

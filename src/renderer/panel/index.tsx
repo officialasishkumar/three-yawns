@@ -319,6 +319,8 @@ function Mornings(props: { state: AppState }) {
         <div class="check">
           <span class="hand">
             last yawn test: {check.yawns} caught, {check.falseCounts} counted while talking
+            {check.talkFlagShare !== null &&
+              `, and the SDK's talking flag was on for ${Math.round(check.talkFlagShare * 100)}% of the reading`}
           </span>
           <Quiet onClick={() => void api.act({ type: 'test-start' })}>test again</Quiet>
         </div>
