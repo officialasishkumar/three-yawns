@@ -1,0 +1,67 @@
+.sees {
+  height: 100%;
+  display: grid;
+  place-items: center;
+  -webkit-app-region: drag;
+}
+.frame {
+  position: relative;
+  padding: 10px 10px 6px;
+  transform: rotate(-0.6deg);
+}
+.mirror {
+  background: var(--night-1);
+  overflow: hidden;
+  border-radius: 3px;
+}
+.mirror canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+  opacity: 0;
+  transition: opacity 400ms ease;
+}
+.mirror.is-live canvas {
+  opacity: 1;
+}
+.off {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 138px;
+  text-align: center;
+  font-size: 20px;
+  color: var(--moon);
+  opacity: 0.8;
+}
+.foot {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  padding: 5px 4px 0;
+  color: var(--ink);
+  font-size: 18px;
+}
+.clock {
+  font-family: var(--small);
+  font-weight: 800;
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-soft);
+}
+.close {
+  position: absolute;
+  top: 14px;
+  right: 16px;
+  padding: 1px 8px 0;
+  font-size: 15px;
+  color: var(--ink);
+  background: rgba(247, 239, 221, 0.85);
+  border-radius: 8px;
+  opacity: 0;
+  transition: opacity 160ms;
+  -webkit-app-region: no-drag;
+}
+.frame:hover .close {
+  opacity: 1;
+}

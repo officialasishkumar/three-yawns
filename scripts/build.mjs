@@ -42,6 +42,7 @@ const targets = [
       moon: 'src/renderer/moon/index.tsx',
       panel: 'src/renderer/panel/index.tsx',
       overlay: 'src/renderer/overlay/index.tsx',
+      sees: 'src/renderer/sees/index.tsx',
     },
     outdir: 'dist/renderer',
     platform: 'browser',

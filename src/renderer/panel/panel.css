@@ -281,11 +281,13 @@
 }
 .mirror {
   margin-top: -3px;
-  border-radius: 50%;
   border: 6px solid var(--paper);
   background: var(--night-1);
   overflow: hidden;
   box-shadow: 4px 10px 20px -4px var(--shadow);
+}
+.mirror.is-round {
+  border-radius: 50%;
 }
 .mirror canvas {
   width: 100%;
@@ -447,7 +449,7 @@
 .settings .foot {
   display: flex;
   align-items: center;
-  gap: 30px;
+  gap: 24px;
   margin-top: 18px;
   z-index: 3;
 }

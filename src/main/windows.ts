@@ -36,11 +36,12 @@ const webPreferences = {
 export class Windows {
   panel: BrowserWindow | null = null;
   moon: BrowserWindow | null = null;
+  sees: BrowserWindow | null = null;
   overlays = new Map<number, BrowserWindow>();
   private overlayInteractive = false;
 
   all(): BrowserWindow[] {
-    return [this.panel, this.moon, ...this.overlays.values()].filter(
+    return [this.panel, this.moon, this.sees, ...this.overlays.values()].filter(
       (w): w is BrowserWindow => !!w && !w.isDestroyed(),
     );
   }
@@ -159,6 +160,51 @@ export class Windows {
   hideMoon(): void {
     if (this.moon && !this.moon.isDestroyed()) this.moon.close();
     this.moon = null;
+  }
+
+  // ----- what the camera sees ---------------------------------------------------------------
+
+  openSees(onClosed: () => void): void {
+    if (this.sees && !this.sees.isDestroyed()) {
+      this.sees.showInactive();
+      return;
+    }
+    const area = screen.getPrimaryDisplay().workArea;
+    const win = new BrowserWindow({
+      x: area.x + 36,
+      y: area.y + 36,
+      width: 440,
+      height: 372,
+      frame: false,
+      transparent: true,
+      resizable: false,
+      maximizable: false,
+      minimizable: false,
+      fullscreenable: false,
+      skipTaskbar: true,
+      hasShadow: false,
+      show: false,
+      alwaysOnTop: true,
+      title: 'Three Yawns',
+      ...(MAC ? { type: 'panel' as const } : {}),
+      webPreferences,
+    });
+    harden(win);
+    // One step above the dimmed screen, so the picture stays visible through bedtime.
+    win.setAlwaysOnTop(true, 'screen-saver', 1);
+    win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+    win.once('ready-to-show', () => win.showInactive());
+    win.on('closed', () => {
+      if (this.sees === win) this.sees = null;
+      onClosed();
+    });
+    void win.loadFile(PAGE('sees'));
+    this.sees = win;
+  }
+
+  closeSees(): void {
+    if (this.sees && !this.sees.isDestroyed()) this.sees.close();
+    this.sees = null;
   }
 
   // ----- overlays --------------------------------------------------------------------------

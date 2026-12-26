@@ -165,6 +165,8 @@ export interface AppState {
   nights: Night[];
   /** A finished night whose morning card has not been seen. */
   morning: Night | null;
+  /** The "what the camera sees" window is open. */
+  seesOpen: boolean;
   /** Where the moon's window is (screen pixels), so the bedtime screen can pick it up from there. */
   moon: { x: number; y: number; width: number; height: number };
   platform: 'darwin' | 'win32' | 'linux';
@@ -179,6 +181,10 @@ export type Action =
   | { type: 'finish-setup' }
   | { type: 'test-start' }
   | { type: 'test-stop' }
+  /** Finish the yawn test with the yawns seen so far (at least one). */
+  | { type: 'test-enough' }
+  /** Open or close the small window that shows what the camera sees. */
+  | { type: 'sees'; on: boolean }
   | { type: 'preview'; on: boolean }
   | { type: 'not-yet' }
   | { type: 'tick'; index: number; done: boolean }

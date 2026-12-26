@@ -10,7 +10,8 @@ import { Defs, Hanging, Hills, Stars, StarShape } from '../ui/Scene';
 import { setSound, sounds } from '../ui/sound';
 import { monthlyHours } from '../../core/window';
 import type { AppState, Live, Night } from '../../shared/types';
-import { EveningArc, ListEditor, Mirror, Switch } from './parts';
+import { Mirror } from '../ui/Mirror';
+import { EveningArc, ListEditor, Switch } from './parts';
 import { HINT, nightLines, REFUSED, refusedCount, trouble, TROUBLE } from './words';
 
 type Route = 'home' | 'mornings' | 'settings' | 'morning';
@@ -148,12 +149,20 @@ function Setup(props: { state: AppState; live: LiveRef; swing: number }) {
           ? REFUSED[test.lastRefused]
           : 'watch me, yawns are catching';
     moon = <Moon lit={test.yawns} needed={test.needed} size={150} live={live} yawnsAlone />;
+    // Nobody can yawn to order every time, so the test never blocks set-up.
+    body =
+      test.yawns === 0 ? (
+        <Quiet onClick={() => void api.act({ type: 'finish-setup' })}>I can't yawn right now</Quiet>
+      ) : (
+        <Quiet onClick={() => void api.act({ type: 'test-enough' })}>that's enough</Quiet>
+      );
   } else {
     head = 'Got it.';
+    const seen = test.yawns === 1 ? 'one yawn' : `${test.yawns} yawns`;
     note =
       test.falseCounts === 0
-        ? 'three yawns counted, and nothing while you talked'
-        : `three yawns counted, but ${test.falseCounts} while you talked: try the test again in better light`;
+        ? `${seen} counted, and nothing while you talked`
+        : `${seen} counted, but ${test.falseCounts} while you talked: try the test again in better light`;
     body = (
       <>
         <Press onClick={() => void api.act({ type: 'finish-setup' })}>Hang the moon</Press>
@@ -173,7 +182,7 @@ function Setup(props: { state: AppState; live: LiveRef; swing: number }) {
         {testing && (
           <div class="mirror-drop">
             <Hanging length={130} sway={0.8} period={8.5}>
-              <Mirror size={112} />
+              <Mirror width={112} />
             </Hanging>
           </div>
         )}
@@ -309,7 +318,7 @@ function Mornings(props: { state: AppState }) {
       {check && (
         <div class="check">
           <span class="hand">
-            last yawn test: {check.yawns} of 3 caught, {check.falseCounts} counted while talking
+            last yawn test: {check.yawns} caught, {check.falseCounts} counted while talking
           </span>
           <Quiet onClick={() => void api.act({ type: 'test-start' })}>test again</Quiet>
         </div>
@@ -384,6 +393,9 @@ function Settings(props: { state: AppState }) {
           <>
             <Quiet onClick={() => setKeyOpen(true)}>{state.hasKey ? 'change the key' : 'add a key'}</Quiet>
             <Quiet onClick={() => void api.act({ type: 'test-start' })}>test my yawn again</Quiet>
+            <Quiet onClick={() => void api.act({ type: 'sees', on: !state.seesOpen })}>
+              {state.seesOpen ? 'hide what the camera sees' : 'show what the camera sees'}
+            </Quiet>
             <Forget />
           </>
         )}
@@ -416,9 +428,9 @@ function Retest(props: { state: AppState; live: LiveRef; swing: number }) {
           ? test.lastRefused
             ? REFUSED[test.lastRefused]
             : 'watch me, yawns are catching'
-          : test.falseCounts === 0
-            ? 'three yawns counted, and nothing while you talked'
-            : `three yawns counted, but ${test.falseCounts} while you talked`;
+          : `${test.yawns === 1 ? 'one yawn' : `${test.yawns} yawns`} counted, ${
+              test.falseCounts === 0 ? 'and nothing' : `but ${test.falseCounts}`
+            } while you talked`;
   return (
     <section class="screen setup step-test">
       <div class="top">
@@ -428,7 +440,7 @@ function Retest(props: { state: AppState; live: LiveRef; swing: number }) {
         {test.step !== 'done' && !tr && (
           <div class="mirror-drop">
             <Hanging length={130} sway={0.8} period={8.5}>
-              <Mirror size={112} />
+              <Mirror width={112} />
             </Hanging>
           </div>
         )}
@@ -443,6 +455,8 @@ function Retest(props: { state: AppState; live: LiveRef; swing: number }) {
       )}
       {test.step === 'done' ? (
         <Press onClick={() => void api.act({ type: 'test-stop' })}>Done</Press>
+      ) : test.step === 'yawn' && test.yawns > 0 ? (
+        <Quiet onClick={() => void api.act({ type: 'test-enough' })}>that's enough</Quiet>
       ) : (
         <Quiet onClick={() => void api.act({ type: 'test-stop' })}>stop the test</Quiet>
       )}

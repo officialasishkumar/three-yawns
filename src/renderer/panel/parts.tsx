@@ -1,6 +1,6 @@
-/** Pieces the panel's screens share: the list on its tag, the evening arc, the round mirror. */
+/** Pieces the panel's screens share: the list on its tag, the evening arc, the switch. */
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { api, clockHm } from '../ui/api';
+import { clockHm } from '../ui/api';
 import { sounds } from '../ui/sound';
 import type { EveningWindow } from '../../core/window';
 
@@ -176,59 +176,6 @@ export function EveningArc(props: { value: EveningWindow; onChange: (w: EveningW
       {handle('start', ps, clockHm(value.start))}
       {handle('end', pe, clockHm(value.end))}
     </svg>
-  );
-}
-
-/**
- * What the camera sees, in a round paper frame, in two tones.
- * Shown only while the person is setting up or testing, so they see what is being looked at.
- */
-export function Mirror(props: { size: number }) {
-  const canvas = useRef<HTMLCanvasElement>(null);
-  const [live, setLive] = useState(false);
-
-  useEffect(() => {
-    void api.act({ type: 'preview', on: true });
-    const off = api.onPreview((f) => {
-      const c = canvas.current;
-      if (!c) return;
-      const g = c.getContext('2d');
-      if (!g) return;
-      const side = Math.min(f.width, f.height);
-      if (c.width !== side) {
-        c.width = side;
-        c.height = side;
-      }
-      const x0 = Math.floor((f.width - side) / 2);
-      const y0 = Math.floor((f.height - side) / 2);
-      const img = g.createImageData(side, side);
-      const d = img.data;
-      // Night blue in the shadows, moon cream in the light; mirrored like a mirror.
-      for (let y = 0; y < side; y++) {
-        for (let x = 0; x < side; x++) {
-          const s = ((y + y0) * f.width + (x0 + side - 1 - x)) * 4;
-          const l = (f.data[s]! * 0.3 + f.data[s + 1]! * 0.59 + f.data[s + 2]! * 0.11) / 255;
-          const k = l * l * (3 - 2 * l);
-          const o = (y * side + x) * 4;
-          d[o] = 27 + (243 - 27) * k;
-          d[o + 1] = 36 + (227 - 36) * k;
-          d[o + 2] = 64 + (184 - 64) * k;
-          d[o + 3] = 255;
-        }
-      }
-      g.putImageData(img, 0, 0);
-      setLive(true);
-    });
-    return () => {
-      off();
-      void api.act({ type: 'preview', on: false });
-    };
-  }, []);
-
-  return (
-    <div class={`mirror ${live ? 'is-live' : ''}`} style={{ width: `${props.size}px`, height: `${props.size}px` }}>
-      <canvas ref={canvas} />
-    </div>
   );
 }
 

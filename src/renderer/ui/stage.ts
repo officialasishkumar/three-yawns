@@ -71,6 +71,7 @@ function base(): AppState {
       night('n7', 7, [51], null),
     ],
     morning: null,
+    seesOpen: false,
     moon: { x: Math.max(0, window.innerWidth - 230), y: 0, width: 190, height: 300 },
     platform: 'darwin',
     version: '0.1.0',

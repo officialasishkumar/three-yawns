@@ -71,7 +71,8 @@ class Controller {
   private testStartedAt = 0;
   private testYawnStepAt = 0;
   private testFinishTimer: NodeJS.Timeout | null = null;
-  private previewWanted = false;
+  /** Windows (by webContents id) that are showing the camera picture right now. */
+  private previewBy = new Set<number>();
   private asleep = false;
   /** macOS refused the camera for this app. */
   private cameraBlocked = false;
@@ -98,9 +99,8 @@ class Controller {
     this.sensor.on('face', (f, t) => this.onFace(f, t));
     this.sensor.on('breath', (t, v) => this.onBreath(t, v));
     this.sensor.on('preview', (frame) => {
-      if (!this.previewWanted) return;
-      for (const w of [this.windows.panel, this.windows.moon]) {
-        if (w && !w.isDestroyed()) w.webContents.send(CHANNEL.preview, frame);
+      for (const w of this.windows.all()) {
+        if (this.previewBy.has(w.webContents.id)) w.webContents.send(CHANNEL.preview, frame);
       }
     });
     this.sensor.on('ended', () => {
@@ -110,7 +110,7 @@ class Controller {
     });
 
     ipcMain.handle(CHANNEL.getState, () => this.state());
-    ipcMain.handle(CHANNEL.action, (_e, action: Action) => this.act(action));
+    ipcMain.handle(CHANNEL.action, (e, action: Action) => this.act(action, e.sender.id));
 
     powerMonitor.on('suspend', () => this.sleep());
     powerMonitor.on('lock-screen', () => this.sleep());
@@ -196,6 +196,7 @@ class Controller {
       lastCheck: this.store.lastCheck,
       nights: this.store.nights.slice(0, 60),
       morning: this.morning(),
+      seesOpen: !!this.windows.sees && !this.windows.sees.isDestroyed(),
       moon: this.windows.moonBounds(this.store.settings.moonAt),
       platform: process.platform as AppState['platform'],
       version: app.getVersion(),
@@ -270,7 +271,10 @@ class Controller {
     } else if (this.sensor.running) {
       void this.sensor.stop();
     }
-    this.sensor.setPreview(this.previewWanted && (testing || watching));
+    // A window that has gone no longer wants a picture.
+    const open = new Set(this.windows.all().map((w) => w.webContents.id));
+    for (const id of this.previewBy) if (!open.has(id)) this.previewBy.delete(id);
+    this.sensor.setPreview(this.previewBy.size > 0 && (testing || watching));
 
     // The moon is up exactly while the evening camera is (or would be) on.
     if (watching && phase !== 'bedtime') {
@@ -459,7 +463,7 @@ class Controller {
 
   // ----- what the windows ask for ----------------------------------------------------------
 
-  private async act(a: Action): Promise<void> {
+  private async act(a: Action, from = -1): Promise<void> {
     const now = Date.now();
     switch (a.type) {
       case 'save-settings': {
@@ -485,8 +489,16 @@ class Controller {
       case 'test-stop':
         this.endTest(this.test?.step === 'done');
         break;
+      case 'test-enough':
+        if (this.test?.step === 'yawn' && this.test.yawns > 0) this.finishTest(now);
+        return;
+      case 'sees':
+        if (a.on) this.windows.openSees(() => this.reconcile());
+        else this.windows.closeSees();
+        break;
       case 'preview':
-        this.previewWanted = a.on;
+        if (a.on) this.previewBy.add(from);
+        else this.previewBy.delete(from);
         break;
       case 'start-now': {
         const length = windowMinutes(this.store.settings.window) * 60_000;
@@ -565,8 +577,7 @@ class Controller {
 
   private openPanel(route?: string): void {
     const win = this.windows.openPanel(() => {
-      // Closing the panel ends a test in progress and any preview.
-      this.previewWanted = false;
+      // Closing the panel ends a test in progress.
       if (this.test) this.endTest(this.test.step === 'done');
       this.reconcile();
     });
@@ -596,6 +607,7 @@ class Controller {
     void this.sensor.stop();
     this.windows.closeOverlays();
     this.windows.hideMoon();
+    this.windows.closeSees();
   }
 
   private wake(): void {
@@ -635,7 +647,15 @@ class Controller {
       } else if (!t.span) {
         items.push({ label: 'Start my evening now', click: () => void this.act({ type: 'start-now' }) });
       }
-      items.push({ label: watching ? 'Camera is on' : 'Camera is off', enabled: false }, { type: 'separator' });
+      const seesOpen = !!this.windows.sees && !this.windows.sees.isDestroyed();
+      items.push(
+        { label: watching ? 'Camera is on' : 'Camera is off', enabled: false },
+        {
+          label: seesOpen ? 'Hide what the camera sees' : 'Show what the camera sees',
+          click: () => void this.act({ type: 'sees', on: !seesOpen }),
+        },
+        { type: 'separator' },
+      );
     }
     items.push({ label: 'Quit', click: () => this.quit() });
     this.tray.setContextMenu(Menu.buildFromTemplate(items));
