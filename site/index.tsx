@@ -310,7 +310,8 @@ function App() {
         <section class="read">
           <h2 class="display">How it knows a yawn</h2>
           <p class="hand lead">
-            through your camera and the Presage SmartSpectra SDK, which reads the shape of your face and your breathing
+            through your camera and the Presage SmartSpectra SDK, which reads the shape of your face, and your breathing
+            when your chest is in view
           </p>
           <div class="read-grid">
             <HoldTheMoon />

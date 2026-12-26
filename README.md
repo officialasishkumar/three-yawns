@@ -50,27 +50,30 @@ The SDK has no "yawn" output, so the app reads one from what the SDK does report
 | SDK output | Used for |
 |---|---|
 | Face landmarks (478 points) | Mouth opening and width, eye openness, head turn |
-| Chest breathing waveform | The one long, deep breath a yawn starts with |
 | Blink flag | Blinks are left out of the eye measurement |
-| Talking flag | Counts against a mouth movement only together with the mouth's own back-and-forth, because people yawn mid-sentence and the flag alone is not dependable |
+| Chest breathing waveform | When your chest is in the picture: the moon's glow, the breathing line, and one deep breath as a second sign |
+| Talking flag | Recorded in the yawn test, and decides nothing: on the test clips it was on during yawns as often as during speech |
+| Framing hints | Shown under the moon when the SDK cannot use the picture ("tilt the screen down") |
+
+With the chest waveform requested, the SDK reports no face unless the chest is in view too. Yawns matter more here, so the app asks for both and carries on with the face alone when the chest is out of the picture, which it usually is at a laptop.
 
 A mouth opening is counted as a yawn when all of this holds ([`src/core/yawn-detector.ts`](src/core/yawn-detector.ts)):
 
 - **Tall and narrow.** The gap between the lips reaches a third of the distance between the eye corners, and it is tall compared with the mouth's width. A laugh or a bite is wide and shallow.
 - **Held.** It stays wide for about a second or more, in one slow movement. Speech opens that far for a quarter of a second at most.
-- **A second sign agrees.** The eyes narrow, or the chest takes one breath clearly deeper than the breaths before it. When neither can be measured, or both say no, the mouth has to stay open longer.
+- **A second sign agrees.** The eyes narrow, or (when the chest is in view) it takes one breath clearly deeper than the breaths before it. When neither can be measured, or both say no, the mouth has to stay open longer. On the test clips the eyes were the sign that decided; the breath has not yet changed a decision.
 
 Everything that is looked at and not counted is recorded with the reason (too quick, too shallow, wide like a laugh, moving like speech, no second sign), and the morning card says how many there were.
 
-The moon's own mouth opens with yours, its eyes narrow with yours and its glow follows your breathing. That is the live signal, shown without a number.
+The moon's own mouth opens with yours and its eyes narrow with yours; when your chest is in view its glow follows your breathing. *Show what the camera sees* adds two live pencil lines, mouth and breath. That is the live signal, shown without a number.
 
 Pulse, breathing rate and HRV are never requested.
 
 ## It checks itself
 
-- **The yawn test** (set-up, and any time from Settings). First you read a line aloud for fifteen seconds: nothing may be counted. Then you yawn, while the moon yawns too, because yawns are catching. The app fits its thresholds to your yawns and keeps the result: how many yawns it caught, how many it counted while you were only talking, and for how much of the reading the SDK's own talking flag was on. If you cannot yawn to order, you can skip; the standard thresholds are used.
+- **The yawn test** (set-up, and any time from Settings). First you count to ten out loud: nothing may be counted. Then you yawn, while the moon yawns too, because yawns are catching. The app fits its thresholds to your yawns and keeps the result: how many yawns it caught, how many it counted while you were only talking, and for how much of the reading the SDK's own talking flag was on. If you cannot yawn to order, you can skip; the standard thresholds are used.
 - **Every night**, the morning card reports how long the camera could actually see you and how many other mouth movements it saw and did not count. Time when it could not see you is never reported as "no yawns".
-- **On recorded clips.** The thresholds were set from 33 clips of real people yawning, talking, laughing, eating, singing and drinking. Results, method and limits are in [VALIDATION.md](VALIDATION.md).
+- **On recorded clips, through the SDK.** 33 clips of real people yawning, talking, laughing, eating, singing and drinking were played through SmartSpectra and scored: all 8 yawns with the mouth clearly open were counted, none of the 10 that are covered, barely open or cut off, and one false count (a shout) in ten minutes of other footage. Method, numbers and limits are in [VALIDATION.md](VALIDATION.md).
 
 ## Consent and data handling
 
@@ -78,14 +81,14 @@ Pulse, breathing rate and HRV are never requested.
 |---|---|
 | **Camera consent** | Asked on the first screen ("May I watch for yawns?"), before anything else. macOS also asks through its own camera prompt. |
 | **When the camera is on** | Only inside the evening window you set, or when you press *Start now*, or during the yawn test. It goes off when your list is done, when you choose *Stop for tonight*, when the window ends and when the lid closes. |
-| **Visible sign** | While the camera is on in the evening, the moon hangs on screen with an amber star beside it; when the camera goes off, the moon goes too. *Show what the camera sees* opens the picture at any time. |
+| **Visible sign** | While the camera is on in the evening, the moon hangs on screen with an amber star beside it; when the camera goes off, the moon goes too. The picture itself is never shown unless you ask: *show what the camera sees* opens it at any time. |
 | **Who is measured** | Only the person at the computer, who set it up and can see the moon. The SDK reads one face at a time. |
 | **What is stored** | Your list, your settings, the times of your yawns, counts of what was not counted, and your yawn-test result. One JSON file in the app's data folder on your computer. The API key is stored separately, encrypted with the system keychain where there is one. |
 | **What is never stored** | Pictures, video, face landmarks, breathing data. They are read, used for the decision and dropped. |
 | **Sharing** | None. The app has no server, no account and no analytics. |
 | **Retention and deletion** | The last 120 nights are kept. *Settings → hold to forget everything* deletes the file and the key. |
 | **SDK telemetry** | Switched off (`enableTelemetry: false`). |
-| **What the SDK sends** | The SDK contacts Presage to check the API key and meter usage. Presage's documentation says that no raw video and no measured values are sent. The app never asks for pulse or breathing rate. |
+| **What the SDK sends** | The SDK contacts Presage to check the API key, fetch its model and meter usage. Measured on the app's process with the camera on: 3.3 MB received at start, then under 8 kB sent a minute, far too little to be pictures ([details](VALIDATION.md)). Presage's documentation says that no raw video and no measured values are sent. The app never asks for pulse or breathing rate. |
 | **Other services** | None. No language model, no cloud. |
 | **Not a medical device** | It does not diagnose, treat or advise. It notices a yawn and shows you your own list. |
 
@@ -93,7 +96,8 @@ Pulse, breathing rate and HRV are never requested.
 
 - A yawn behind a hand is usually not counted: the mouth cannot be seen. In the clips, none of the covered yawns were counted.
 - A scream held for two seconds with the mouth wide open counts as a yawn.
-- The SDK needs light on your face and reads one face at a time. When it cannot see you, a paper cloud covers the moon and says why.
+- The SDK needs light on your face, your face inside the middle of the picture, and one face at a time. When it cannot see you, a paper cloud covers the moon and a tag says why.
+- Breathing is only read when your chest is in the picture, which a laptop camera at arm's length usually does not give.
 - The SDK key is checked online, so the app needs a connection when the camera starts.
 - The whole evening has been run on macOS. The Windows and Linux installers are built by CI and start there with the SDK loaded, but their see-through windows have not been checked by eye on those systems.
 - A one-hour window every night can use up to 30 camera hours a month; it uses less when you go to bed. Check your Presage plan's allowance.
@@ -105,7 +109,7 @@ git clone https://github.com/officialasishkumar/three-yawns && cd three-yawns
 npm install          # also fetches the SDK's native runtime for every system (a few hundred MB)
 echo 'SMARTSPECTRA_API_KEY=your-key' > .env    # optional: or paste the key in the app
 npm start            # build and run
-npm test             # 27 unit tests: detector, evening rules, evening window
+npm test             # 28 unit tests: detector, evening rules, evening window
 npm run dist:mac     # or dist:win, dist:linux
 ```
 
