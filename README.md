@@ -6,7 +6,7 @@ After your third yawn of the night, your screen dims and shows the bedtime list 
 
 A desktop app for macOS, Windows and Linux, built on the [Presage SmartSpectra SDK](https://smartspectra.presagetech.com/) for the DEV *Presage SmartSpectra SDK Challenge: Round Two*.
 
-**[three-yawns.vercel.app](https://three-yawns.vercel.app)** shows the evening as you scroll.
+**[Watch it work](https://youtu.be/7V1w0ce7SuY)** (2 minutes; the real app reading stock clips through the SDK, narrated by a generated voice). **[three-yawns.vercel.app](https://three-yawns.vercel.app)** shows the evening as you scroll.
 
 ## What it does
 
