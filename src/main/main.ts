@@ -131,33 +131,52 @@ class Controller {
     this.reconcile();
 
     if (!this.store.settings.ready || this.morning()) this.openPanel();
-    if (DEV && process.env.THREE_YAWNS_SNAP) this.snapSoon(process.env.THREE_YAWNS_SNAP);
+    if (DEV && process.env.THREE_YAWNS_SCRIPT) void this.runScript(process.env.THREE_YAWNS_SCRIPT);
   }
 
   /**
-   * Developing only: a few seconds after start, save a picture of every window to a folder
-   * and quit. Used to check that the real windows render as designed.
+   * Developing only (never in an installed copy): plays a list of steps against the real
+   * app so that its real windows can be checked without a camera, for example
+   *
+   *   THREE_YAWNS_SNAP=/tmp/snaps THREE_YAWNS_SCRIPT='act:{"type":"start-now"};wait:3000;yawn;snap:one;quit'
+   *
+   * `yawn` stands in for the detector counting one. Nothing made this way is stored as a
+   * real night: the script runs in whatever user-data folder the app was started with, and
+   * that should be a throwaway one.
    */
-  private snapSoon(dir: string): void {
-    const wait = Number(process.env.THREE_YAWNS_SNAP_AFTER ?? 5000);
-    setTimeout(() => {
-      void (async () => {
-        const { mkdirSync, writeFileSync } = await import('node:fs');
+  private async runScript(script: string): Promise<void> {
+    const { mkdirSync, writeFileSync } = await import('node:fs');
+    const dir = process.env.THREE_YAWNS_SNAP ?? '';
+    const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+    await sleep(2500);
+    for (const step of script.split(';').map((x) => x.trim()).filter(Boolean)) {
+      const [verb, ...rest] = step.split(':');
+      const arg = rest.join(':');
+      if (verb === 'wait') await sleep(Number(arg));
+      else if (verb === 'act') await this.act(JSON.parse(arg) as Action);
+      else if (verb === 'yawn') {
+        const now = Date.now();
+        this.onDetector(
+          { kind: 'yawn', t: now, startT: now - 1500, peakGape: 0.5, holdMs: 1500, votes: { eyes: 'yes', breath: 'unknown' }, eyeRatio: 0.7, breathRatio: null },
+          now,
+        );
+      } else if (verb === 'snap' && dir) {
         mkdirSync(dir, { recursive: true });
         const named: [string, Electron.BrowserWindow | null][] = [
           ['panel', this.windows.panel],
           ['moon', this.windows.moon],
-          ...[...this.windows.overlays.values()].map((w, i): [string, Electron.BrowserWindow] => [`overlay-${i}`, w]),
+          ['sees', this.windows.sees],
+          ...[...this.windows.overlays.values()].map((w, i): [string, Electron.BrowserWindow] => [`overlay${i}`, w]),
         ];
         for (const [name, win] of named) {
           if (!win || win.isDestroyed()) continue;
           const image = await win.webContents.capturePage();
-          writeFileSync(join(dir, `${name}.png`), image.toPNG());
+          writeFileSync(join(dir, `${arg}-${name}.png`), image.toPNG());
         }
-        console.log('[snap] state', JSON.stringify({ sensor: this.sensor.state, hasKey: this.store.getKey() !== null, tonight: this.tonight() }));
-        this.quit();
-      })();
-    }, wait);
+        const t = this.tonight();
+        console.log(`[script] ${arg}: phase ${t.phase}, stage ${t.stage}, sensor ${this.sensor.state.status}/${this.sensor.state.trouble}, windows ${named.filter(([, w]) => w && !w.isDestroyed()).map(([n]) => n).join(',')}`);
+      } else if (verb === 'quit') this.quit();
+    }
   }
 
   // ----- what is true right now ------------------------------------------------------------
