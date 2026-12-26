@@ -46,11 +46,10 @@ export interface DetectorConfig {
   /** A candidate survives a gap in frames up to this long. */
   maxGapMs: number;
   /**
-   * The SDK's talking flag counts against a candidate only when it was on for at least this
-   * share of the opening and the mouth also kept changing direction (people yawn mid-sentence,
-   * and the flag alone is not dependable).
+   * The mouth has to read as shut for this long before the opening is over. The SDK's
+   * landmarks can snap shut for a moment in the middle of a yawn when the head tips back.
    */
-  talkingShare: number;
+  closeConfirmMs: number;
 }
 
 /**
@@ -70,14 +69,14 @@ export const DEFAULT_CONFIG: DetectorConfig = {
   maxHoldMs: 12_000,
   maxWobblePerSec: 2.5,
   wobbleStep: 0.08,
-  eyeNarrowRatio: 0.82,
+  eyeNarrowRatio: 0.9,
   deepBreathRatio: 1.5,
   unmeasuredHoldFactor: 1.5,
   unsupportedHoldFactor: 2.2,
   refractoryMs: 2500,
-  maxYaw: 0.8,
+  maxYaw: 1.0,
   maxGapMs: 700,
-  talkingShare: 0.6,
+  closeConfirmMs: 800,
 };
 
 export type RejectReason =
@@ -127,8 +126,6 @@ export type DetectorEvent = YawnEvent | RejectEvent | ClosedEvent;
 export interface Flags {
   /** A blink is in progress: the eyes are left out of the measurement for this frame. */
   blinking?: boolean;
-  /** The SDK thinks the person is talking. */
-  talking?: boolean;
 }
 
 interface Candidate {
@@ -142,8 +139,6 @@ interface Candidate {
   dir: 1 | -1;
   extreme: number;
   eyes: number[];
-  frames: number;
-  talking: number;
   belowSince: number | null;
   counted: boolean;
   dead: RejectReason | null;
@@ -153,7 +148,6 @@ const SMOOTH_MS = 120;
 const REST_KEEP = 240;
 const REST_EVERY_MS = 200;
 const REST_MIN = 25;
-const CLOSE_CONFIRM_MS = 180;
 
 function median(values: number[]): number {
   const s = [...values].sort((a, b) => a - b);
@@ -242,8 +236,6 @@ export class YawnDetector {
           dir: 1,
           extreme: this.gape,
           eyes: flags.blinking ? [] : [f.eye],
-          frames: 1,
-          talking: flags.talking ? 1 : 0,
           belowSince: null,
           counted: false,
           dead: null,
@@ -255,8 +247,6 @@ export class YawnDetector {
     cand.lastT = f.t;
     const g = this.gape;
 
-    cand.frames++;
-    if (flags.talking) cand.talking++;
     if (g >= c.openGape) {
       cand.holdMs += dt;
       if (!flags.blinking) cand.eyes.push(f.eye);
@@ -285,7 +275,7 @@ export class YawnDetector {
     // Closed again?
     if (g < c.closeGape) {
       cand.belowSince ??= f.t;
-      if (f.t - cand.belowSince >= CLOSE_CONFIRM_MS) {
+      if (f.t - cand.belowSince >= c.closeConfirmMs) {
         this.finish(cand, f.t, out, null);
         return out;
       }
@@ -320,11 +310,13 @@ export class YawnDetector {
     this.breath.clear();
   }
 
-  /** Speech: the mouth keeps changing direction, or it changes direction and the SDK says "talking". */
+  /**
+   * Speech: the mouth keeps changing direction. The SDK's talking flag is not consulted:
+   * played through the SDK, the test clips showed it switched on during yawns as often as
+   * during speech.
+   */
   private speechLike(cand: Candidate, now: number): boolean {
-    const rate = this.wobbleRate(cand, now);
-    if (rate > this.config.maxWobblePerSec) return true;
-    return rate >= 1 && cand.talking / cand.frames >= this.config.talkingShare;
+    return this.wobbleRate(cand, now) > this.config.maxWobblePerSec;
   }
 
   private wobbleRate(cand: Candidate, now: number): number {

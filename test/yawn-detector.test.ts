@@ -186,10 +186,22 @@ describe('YawnDetector', () => {
     const e = run(
       det,
       6,
-      (t) => ({ gape: 0.02 + 0.55 * bump(t, 11_000, 1000, 2500, 800), yaw: 0.9, eye: 0.16 }),
+      (t) => ({ gape: 0.02 + 0.55 * bump(t, 11_000, 1000, 2500, 800), yaw: 1.3, eye: 0.16 }),
       { from: 10_000 },
     );
     expect(yawns(e)).toHaveLength(0);
+  });
+
+  it('still counts a yawn with the head a little to one side', () => {
+    // One of the recorded yawns sits at a turn of about 0.9: the limit is 1.
+    const det = settled();
+    const e = run(
+      det,
+      6,
+      (t) => ({ gape: 0.02 + 0.55 * bump(t, 11_000, 1000, 2500, 800), yaw: 0.9, eye: 0.16 }),
+      { from: 10_000 },
+    );
+    expect(yawns(e)).toHaveLength(1);
   });
 
   it('refuses a mouth held open far longer than any yawn', () => {
@@ -230,29 +242,17 @@ describe('the SDK flags', () => {
     expect(blind.restingEye!).toBeLessThan(0.28);
   });
 
-  it('takes the talking flag as speech only when the mouth is also moving back and forth', () => {
-    // A clean yawn while the flag happens to be on: still a yawn.
-    const a = settled();
-    let events: DetectorEvent[] = [];
+  it('keeps one yawn whole when the landmarks snap shut for a moment in the middle', () => {
+    // Seen with the SDK when the head tips back mid-yawn: half a second of "mouth shut"
+    // between two halves of the same opening.
+    const det = settled();
+    const events: DetectorEvent[] = [];
     for (let t = 10_000; t < 18_000; t += STEP) {
-      const k = bump(t, 10_500, 1000, 2200, 800);
-      events.push(...a.push(faceFeatures(facePoints({ gape: 0.02 + 0.55 * k, eye: 0.28 - 0.12 * k }), t), t, { talking: true }));
+      const k = bump(t, 10_500, 600, 2600, 800);
+      const glitch = t >= 11_600 && t < 12_100;
+      events.push(...det.push(faceFeatures(facePoints({ gape: glitch ? 0.01 : 0.02 + 0.55 * k, eye: 0.28 - 0.12 * k }), t), t));
     }
     expect(yawns(events)).toHaveLength(1);
-
-    // A wide mouth that keeps moving, flagged as talking: not a yawn. Without the flag the
-    // same movement is slow enough to pass.
-    const moving = (t: number) => {
-      const k = bump(t, 10_500, 500, 3000, 500);
-      return { gape: 0.02 + k * (0.45 + 0.12 * Math.sin((2 * Math.PI * 2.2 * t) / 1000)), eye: 0.28 - 0.12 * k };
-    };
-    const b = settled();
-    events = [];
-    for (let t = 10_000; t < 18_000; t += STEP) events.push(...b.push(faceFeatures(facePoints(moving(t)), t), t, { talking: true }));
-    expect(yawns(events)).toHaveLength(0);
-    const c = settled();
-    events = [];
-    for (let t = 10_000; t < 18_000; t += STEP) events.push(...c.push(faceFeatures(facePoints(moving(t)), t), t));
-    expect(yawns(events)).toHaveLength(1);
+    expect(rejects(events)).toHaveLength(0);
   });
 });

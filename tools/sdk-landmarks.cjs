@@ -5,6 +5,9 @@
  * `node tools/run.mjs eval-clips` scores the detector on the SDK's own output.
  *
  *   SMARTSPECTRA_API_KEY=... node tools/sdk-landmarks.cjs <clips-dir> <out-dir> [name-filter]
+ *
+ * METRICS=11,12,13 asks for the face only (no chest breathing); REALTIME=1 plays at normal speed.
+ * Times are the clip's own playback position, so they line up with the hand labels.
  */
 const fs = require('node:fs');
 const path = require('node:path');
@@ -14,6 +17,8 @@ const { decodeMetrics } = require('@smartspectra/node-sdk/messages');
 const USED = [13, 14, 61, 291, 33, 133, 159, 145, 158, 153, 263, 362, 386, 374, 385, 380, 1, 168, 152];
 const [clipsDir, outDir, filter] = process.argv.slice(2);
 const key = process.env.SMARTSPECTRA_API_KEY;
+const METRICS = (process.env.METRICS || '11,12,13,0').split(',').map(Number);
+const REALTIME = process.env.REALTIME === '1';
 if (!key || !clipsDir || !outDir) {
   console.error('usage: SMARTSPECTRA_API_KEY=... node tools/sdk-landmarks.cjs <clips-dir> <out-dir> [name-filter]');
   process.exit(2);
@@ -26,22 +31,23 @@ function run(file) {
     const breath = [];
     const flags = [];
     const hints = {};
-    let first = null;
+    const hintRows = [];
+    let lastHint = null;
     let started = false;
-    const sdk = new SmartSpectraSDK({ apiKey: key, requestedMetrics: [11, 12, 13, 0], enableTelemetry: false });
-    const at = (ts) => {
-      const t = ms(ts);
-      if (first === null) first = t;
-      return Math.round(t - first);
-    };
+    const sdk = new SmartSpectraSDK({ apiKey: key, requestedMetrics: METRICS, enableTelemetry: false });
+    const at = (ts) => Math.round(ms(ts));
     const finish = async (why) => {
       try {
         await sdk.stopAsync();
         await sdk.destroy();
       } catch {}
-      resolve({ rows, breath, flags, hints, why });
+      resolve({ rows, breath, flags, hints, hintRows, why });
     };
-    sdk.on('validationStatus', (code) => (hints[code] = (hints[code] ?? 0) + 1));
+    sdk.on('validationStatus', (code, ts) => {
+      hints[code] = (hints[code] ?? 0) + 1;
+      if (code !== lastHint) hintRows.push({ t: at(ts), code });
+      lastHint = code;
+    });
     sdk.on('error', (code, message) => finish(`error ${code}: ${message}`));
     sdk.on('processingStatus', (s) => {
       if (s === 3) started = true;
@@ -64,7 +70,7 @@ function run(file) {
       for (const k of m.face?.talking ?? []) flags.push({ t: at(k.timestamp), talking: !!k.detected });
     });
     try {
-      sdk.useFile(file, { interframeDelayMs: 0 });
+      sdk.useFile(file, { interframeDelayMs: REALTIME ? 33 : 0 });
       sdk.start();
     } catch (e) {
       void finish(`could not start: ${e.code} ${e.message}`);
@@ -86,7 +92,8 @@ function run(file) {
     fs.writeFileSync(`${base}.jsonl`, r.rows.map((x) => JSON.stringify(x)).join('\n') + '\n');
     fs.writeFileSync(`${base}.breath.jsonl`, r.breath.map((x) => JSON.stringify(x)).join('\n') + '\n');
     fs.writeFileSync(`${base}.flags.jsonl`, r.flags.map((x) => JSON.stringify(x)).join('\n') + '\n');
-    const span = r.rows.length ? (r.rows[r.rows.length - 1].t / 1000).toFixed(1) : '0';
+    fs.writeFileSync(`${base}.hints.jsonl`, r.hintRows.map((x) => JSON.stringify(x)).join('\n') + '\n');
+    const span = r.rows.length ? ((r.rows[r.rows.length - 1].t - r.rows[0].t) / 1000).toFixed(1) : '0';
     console.log(`${name}: ${r.rows.length} face frames over ${span} s, ${r.breath.length} breath samples, ${r.flags.length} flag updates, hints ${JSON.stringify(r.hints)} (${r.why})`);
   }
   process.exit(0);

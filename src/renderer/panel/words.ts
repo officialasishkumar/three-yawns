@@ -17,6 +17,8 @@ export const HINT: Record<Exclude<Hint, null>, string> = {
   'no-face': "I can't see you",
   'two-faces': 'I see two faces',
   'off-centre': "you're out of frame",
+  'too-high': 'tilt the screen up a little',
+  'too-low': 'tilt the screen down a little',
   'too-close': 'a little further back',
   'too-far': 'a little closer',
   'too-dark': "it's too dark to see",

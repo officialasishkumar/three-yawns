@@ -17,6 +17,8 @@ const WHY: Record<Exclude<Hint, null>, string> = {
   'no-face': "I can't see you",
   'two-faces': 'two faces here',
   'off-centre': "you're out of frame",
+  'too-high': 'tilt the screen up',
+  'too-low': 'tilt the screen down',
   'too-close': 'a bit close',
   'too-far': 'a bit far',
   'too-dark': 'too dark to see',

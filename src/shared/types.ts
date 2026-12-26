@@ -74,6 +74,8 @@ export type Hint =
   | 'no-face'
   | 'two-faces'
   | 'off-centre'
+  | 'too-high'
+  | 'too-low'
   | 'too-close'
   | 'too-far'
   | 'too-dark'

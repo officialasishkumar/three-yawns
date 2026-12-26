@@ -1,22 +1,72 @@
-const sdkMod = require('@smartspectra/node-sdk');
+/**
+ * Development tool. Plays one clip through the SmartSpectra SDK and reports what came back:
+ * how many face-landmark frames, breathing samples and flag updates, and how often each
+ * framing hint was given. The metrics to ask for can be changed to see what the SDK needs
+ * in view for each.
+ *
+ *   SMARTSPECTRA_API_KEY=... node tools/probe-sdk.cjs <clip> [metrics, e.g. 11,12,13,0] [max ms]
+ */
+const { SmartSpectraSDK } = require('@smartspectra/node-sdk');
 const { decodeMetrics } = require('@smartspectra/node-sdk/messages');
-const key = process.env.SMARTSPECTRA_API_KEY || process.argv[3] || '';
-const sdk = new sdkMod.SmartSpectraSDK({ apiKey: key, requestedMetrics: [11, 12, 13, 0], enableTelemetry: false });
-let n = 0, faces = 0, breath = 0, first = null;
-sdk.on('processingStatus', (s) => console.log('status', s));
-sdk.on('validationStatus', (c, ts, hint) => { if (n < 5 || c !== 0) console.log('validation', c, hint); });
-sdk.on('error', (c, m, r) => console.log('ERROR', c, m, 'retryable', r));
+
+const [file, metricsArg, maxArg] = process.argv.slice(2);
+const key = process.env.SMARTSPECTRA_API_KEY || '';
+const metrics = (metricsArg || '11,12,13,0').split(',').map(Number);
+const ms = (us) => (typeof us === 'number' ? us : us && us.toNumber ? us.toNumber() : Number(us)) / 1000;
+
+const sdk = new SmartSpectraSDK({ apiKey: key, requestedMetrics: metrics, enableTelemetry: false });
+const hints = {};
+let packets = 0;
+let faces = 0;
+let unstable = 0;
+let breath = 0;
+let flags = 0;
+let firstT = null;
+let lastT = null;
+let started = false;
+let done = false;
+
+async function finish(why) {
+  if (done) return;
+  done = true;
+  const span = firstT === null ? 0 : (lastT - firstT) / 1000;
+  console.log(
+    JSON.stringify({ metrics, why, packets, faces, unstable, breath, flags, faceSpanS: +span.toFixed(1), hints }),
+  );
+  try {
+    await sdk.stopAsync();
+    await sdk.destroy();
+  } catch {}
+  process.exit(0);
+}
+
+sdk.on('validationStatus', (code, _ts, hint) => {
+  const k = `${code} ${hint}`;
+  hints[k] = (hints[k] ?? 0) + 1;
+});
+sdk.on('error', (code, message, retryable) => finish(`error ${code}: ${message} (retryable ${retryable})`));
+sdk.on('processingStatus', (s) => {
+  if (s === 3) started = true;
+  if (s === 1 && started) void finish('end of file');
+});
 sdk.on('metrics', (buf) => {
-  n++;
+  packets++;
   const m = decodeMetrics(buf);
-  const lm = m.face?.landmarks ?? [];
-  faces += lm.length;
+  for (const lm of m.face?.landmarks ?? []) {
+    if ((lm.value ?? []).length < 478) continue;
+    faces++;
+    if (!lm.stable) unstable++;
+    const t = ms(lm.timestamp);
+    if (firstT === null) firstT = t;
+    lastT = t;
+  }
   breath += (m.breathing?.upperTrace ?? []).length;
-  if (!first && lm.length) { first = lm[0]; console.log('first landmarks', lm[0].value.length, 'stable', lm[0].stable, 'ts', String(lm[0].timestamp), 'pt0', JSON.stringify(lm[0].value[0])); }
+  flags += (m.face?.blinking ?? []).length + (m.face?.talking ?? []).length;
 });
 try {
-  sdk.useFile(process.argv[2], { interframeDelayMs: 0, maxDurationMs: 12000 });
+  sdk.useFile(file, { interframeDelayMs: 0, maxDurationMs: maxArg ? Number(maxArg) : 0 });
   sdk.start();
-  console.log('started');
-} catch (e) { console.log('START THREW', e.code, e.message, 'retryable', e.retryable); }
-setTimeout(async () => { console.log('packets', n, 'landmark frames', faces, 'breath samples', breath); try { await sdk.stopAsync(); await sdk.destroy(); } catch (e) { console.log('stop err', e.message); } process.exit(0); }, 15000);
+} catch (e) {
+  void finish(`could not start: ${e.code} ${e.message}`);
+}
+setTimeout(() => void finish('timeout'), 180_000);

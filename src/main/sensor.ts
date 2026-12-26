@@ -51,8 +51,8 @@ const HINTS: Record<number, Hint> = {
   12: 'moving',
   13: 'too-close',
   14: 'too-far',
-  15: 'off-centre',
-  16: 'off-centre',
+  15: 'too-high', // the face sits too high in the picture: no landmarks are reported
+  16: 'too-low', // too low: the same
   17: 'turned',
 };
 
