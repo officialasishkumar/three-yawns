@@ -191,6 +191,12 @@ class Controller {
       const [verb, ...rest] = step.split(':');
       const arg = rest.join(':');
       if (verb === 'wait') await sleep(Number(arg));
+      else if (verb === 'until') {
+        // until:<phase>[:<timeout ms>] waits for the evening to reach that phase.
+        const [phase, limit] = arg.split(':');
+        const end = Date.now() + Number(limit ?? 120_000);
+        while (this.tonight().phase !== phase && Date.now() < end) await sleep(100);
+      }
       else if (verb === 'act') await this.act(JSON.parse(arg) as Action);
       else if (verb === 'yawn') {
         const now = Date.now();
