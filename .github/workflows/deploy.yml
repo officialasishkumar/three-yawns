@@ -1,0 +1,42 @@
+name: deploy site
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-site
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: github.repository == 'officialasishkumar/three-yawns' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+      VERCEL_ORG_ID: team_zPALilNLALESs4nqkm57xyIs
+      VERCEL_PROJECT_ID: prj_89le8TpHpfNo1zQCVZaBYVrqkJgF
+    steps:
+      - name: Token is set
+        if: env.VERCEL_TOKEN == ''
+        run: echo "::warning::Not deployed. Add the VERCEL_TOKEN secret to this repository."
+      - uses: actions/checkout@v5
+        if: env.VERCEL_TOKEN != ''
+      - uses: actions/setup-node@v5
+        if: env.VERCEL_TOKEN != ''
+        with:
+          node-version: 24
+      # Deployed from a copy without .git: Vercel's free plan blocks commits by anyone but the owner.
+      - name: Deploy
+        if: env.VERCEL_TOKEN != ''
+        run: |
+          (npm ci --ignore-scripts && node scripts/build-site.mjs)
+          mkdir "$RUNNER_TEMP/site"
+          cp -R site/. "$RUNNER_TEMP/site"
+          cd "$RUNNER_TEMP/site"
+          npx --yes vercel@69 deploy --prod --yes --token "$VERCEL_TOKEN"
